@@ -1,0 +1,58 @@
+# ===== 构建产物 =====
+/build/
+/out/
+/cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+compile_commands.json
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.exe
+*.out
+*.bin
+
+# ===== VS2019 =====
+.vs/
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.sln
+*.suo
+*.user
+*.aps
+*.ncb
+*.ipch
+Debug/
+Release/
+x64/
+x86/
+
+# ===== Linux 远程开发（VS 同步缓存） =====
+.vs/linux/
+*.remote
+
+# ===== 依赖/第三方（按需，header-only 可保留） =====
+# /third_party/          ← 如果第三方库用 submodule 管理，不要忽略
+
+# ===== 运行时产物 =====
+/log/
+*.log
+*.pid
+*.tmp
+
+# ===== 编辑器/系统 =====
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# ===== 配置中的敏感/本地文件（按需） =====
+# config/local_*.json
