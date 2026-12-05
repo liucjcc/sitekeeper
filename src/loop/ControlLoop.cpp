@@ -1,0 +1,216 @@
+#include "loop/ControlLoop.h"
+
+#include <chrono>
+#include <cstdlib>
+#include <thread>
+
+namespace {
+
+int64_t now_ms() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
+bool split_host_port(const std::string& text, std::string& host, int& port) {
+    const std::size_t pos = text.rfind(':');
+    if (pos == std::string::npos || pos == 0 || pos + 1 >= text.size()) return false;
+    host = text.substr(0, pos);
+    port = std::atoi(text.c_str() + pos + 1);
+    return port > 0 && port <= 65535;
+}
+
+} // namespace
+
+ControlLoop::ControlLoop() : running_(false) {
+    for (auto& v : di_cache_) v = ControlIoValue();
+    for (auto& v : do_cache_) v = ControlIoValue();
+}
+
+ControlLoop::~ControlLoop() {
+    stop();
+}
+
+bool ControlLoop::start(const ControlConfig& config, std::string& error) {
+    error.clear();
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (running_) {
+        error = "控制回路已在运行";
+        return false;
+    }
+
+    config_ = config;
+    if (config_.slave_id < 0) {
+        error = "控制回路未配置从站地址";
+        return false;
+    }
+    if (!open_client(error)) return false;
+
+    for (auto& v : di_cache_) v = ControlIoValue();
+    for (auto& v : do_cache_) v = ControlIoValue();
+    running_ = true;
+    return true;
+}
+
+void ControlLoop::stop() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    running_ = false;
+    client_.close();
+}
+
+bool ControlLoop::open_client(std::string& error) {
+    if (config_.serial_settings == "tcp") {
+        std::string host;
+        int port = 0;
+        if (!split_host_port(config_.serial_port, host, port)) {
+            error = "控制口地址非法: " + config_.serial_port;
+            return false;
+        }
+        if (!client_.open_tcp(host, port, config_.slave_id)) {
+            error = client_.get_error();
+            return false;
+        }
+        return true;
+    }
+
+    SerialSettings settings;
+    if (!ModbusClient::parse_serial_settings(config_.serial_settings, settings)) {
+        error = settings.error;
+        return false;
+    }
+    if (!client_.open_rtu(config_.serial_port, settings, config_.slave_id)) {
+        error = client_.get_error();
+        return false;
+    }
+    return true;
+}
+
+ControlResult ControlLoop::execute(const ControlRequest& request) {
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    ControlResult result;
+    result.cmd_id = request.cmd_id;
+
+    if (!running_) {
+        result.err_code = ControlError::NotRunning;
+        return result;
+    }
+
+    const DoChannelConfig* channel = find_do(request.do_no);
+    if (channel == nullptr) {
+        result.err_code = ControlError::NoChannel;
+        return result;
+    }
+
+    if (!client_.set_slave_id(config_.slave_id) ||
+        !client_.write_coil(channel->do_no, request.target)) {
+        result.err_code = ControlError::DoWriteFailed;
+        return result;
+    }
+
+    ControlIoValue& do_val = do_cache_[channel->do_no];
+    do_val.value = request.target;
+    do_val.quality = Quality::Good;
+    do_val.ts_ms = now_ms();
+
+    if (channel->confirm_di < 0) {
+        result.ok = true;
+        result.err_code = ControlError::None;
+        return result;
+    }
+
+    const int interval = config_.confirm_poll_interval_ms > 0
+                             ? config_.confirm_poll_interval_ms
+                             : 50;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(channel->confirm_timeout_ms);
+
+    bool confirmed = false;
+    bool di_read_failed = false;
+    for (;;) {
+        bool ok = false;
+        const int bit = read_di_bit(channel->confirm_di, ok);
+        if (ok) {
+            result.actual_di = bit;
+            if (bit == channel->confirm_value) {
+                confirmed = true;
+                break;
+            }
+        } else {
+            di_read_failed = true;
+        }
+
+        if (std::chrono::steady_clock::now() >= deadline) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(interval));
+    }
+
+    result.ok = confirmed;
+    if (!confirmed) {
+        result.err_code = di_read_failed ? ControlError::DiReadFailed
+                                         : ControlError::ConfirmTimeout;
+    }
+    return result;
+}
+
+void ControlLoop::poll_di() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!running_) return;
+
+    uint8_t bits[kIoCount] = {0};
+    const int64_t ts = now_ms();
+    if (!read_di_block(bits)) {
+        mark_di_timeout();
+        return;
+    }
+    for (int i = 0; i < kIoCount; ++i) {
+        di_cache_[i].value = bits[i] != 0;
+        di_cache_[i].quality = Quality::Good;
+        di_cache_[i].ts_ms = ts;
+    }
+}
+
+ControlIoValue ControlLoop::di(uint8_t di_no) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (di_no >= kIoCount) return ControlIoValue();
+    return di_cache_[di_no];
+}
+
+ControlIoValue ControlLoop::do_state(uint8_t do_no) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (do_no >= kIoCount) return ControlIoValue();
+    return do_cache_[do_no];
+}
+
+const DoChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
+    for (const auto& ch : config_.do_channels) {
+        if (ch.do_no == do_no) return &ch;
+    }
+    return nullptr;
+}
+
+bool ControlLoop::read_di_block(uint8_t* bits) {
+    return client_.set_slave_id(config_.slave_id) &&
+           client_.read_discrete_inputs(0, kIoCount, bits);
+}
+
+void ControlLoop::mark_di_timeout() {
+    for (auto& v : di_cache_) {
+        if (v.quality != Quality::Bad) v.quality = Quality::Timeout;
+    }
+}
+
+int ControlLoop::read_di_bit(int di_no, bool& ok) {
+    uint8_t bits[kIoCount] = {0};
+    const int64_t ts = now_ms();
+    if (!read_di_block(bits)) {
+        ok = false;
+        mark_di_timeout();
+        return -1;
+    }
+    for (int i = 0; i < kIoCount; ++i) {
+        di_cache_[i].value = bits[i] != 0;
+        di_cache_[i].quality = Quality::Good;
+        di_cache_[i].ts_ms = ts;
+    }
+    ok = true;
+    return bits[di_no] != 0 ? 1 : 0;
+}

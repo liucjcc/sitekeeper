@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// 控制部分的静态配置：控制专用串口 + 一个 8DO/8DI 从站。
+// 与采集配置（ModbusConfig）互不依赖。
+
+struct DoChannelConfig {
+    uint8_t     do_no = 0;
+    std::string name;
+    int         confirm_di = -1;            // 对应反馈 DI；-1 = 无反馈
+    int         confirm_value = 1;          // 期望反馈值（合闸=1）
+    int         confirm_timeout_ms = 5000;  // 反馈超时窗口
+};
+
+struct DiChannelConfig {
+    uint8_t     di_no = 0;
+    std::string name;
+};
+
+struct ControlConfig {
+    std::string port_label;
+    std::string serial_port;
+    std::string serial_settings;
+    int         slave_id = -1;                  // -1 = 继承全局默认
+    int         di_poll_interval_ms = 1000;     // DI 常态轮询周期
+    int         confirm_poll_interval_ms = 150; // 等待反馈时的提速周期
+    std::vector<DoChannelConfig> do_channels;
+    std::vector<DiChannelConfig> di_channels;
+};

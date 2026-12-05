@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "string_byte_order": "HighLow",
+  "ports": [
+    {
+      "port_label": "L",
+      "serial_port": "127.0.0.1:1502",
+      "serial_settings": "tcp",
+      "slave_id": 1,
+      "poll_interval_ms": 1000,
+      "channels": [
+        {
+          "id": 1,
+          "name": "本地模拟设备",
+          "label": "SIM-1",
+          "blocks": [
+            {
+              "start_addr": 0,
+              "length": 7,
+              "description": "状态与运行参数",
+              "registers": [
+                {
+                  "offset": 0, "length": 1, "name": "运行状态", "type": "uint16",
+                  "byte_order": "none", "decimals": 0, "unit": "",
+                  "bits": [
+                    { "bit": 0, "name": "开机" },
+                    { "bit": 1, "name": "制冷" },
+                    { "bit": 2, "name": "故障" }
+                  ],
+                  "transform": { "type": "none" }
+                },
+                {
+                  "offset": 1, "length": 1, "name": "回风温度", "type": "int16",
+                  "byte_order": "none", "decimals": 0, "unit": "℃",
+                  "transform": { "type": "none" }
+                },
+                {
+                  "offset": 2, "length": 2, "name": "A相电压", "type": "float",
+                  "byte_order": "CDAB", "decimals": 1, "unit": "V",
+                  "transform": { "type": "none" }
+                },
+                {
+                  "offset": 4, "length": 2, "name": "正向有功电能", "type": "uint32",
+                  "byte_order": "ABCD", "decimals": 2, "unit": "kWh",
+                  "transform": { "type": "none" }
+                },
+                {
+                  "offset": 6, "length": 1, "name": "A相电流", "type": "int16",
+                  "byte_order": "none", "decimals": 2, "unit": "A",
+                  "transform": { "type": "none" }
+                }
+              ]
+            },
+            {
+              "start_addr": 100,
+              "length": 2,
+              "description": "功率",
+              "registers": [
+                {
+                  "offset": 0, "length": 2, "name": "总有功功率", "type": "float",
+                  "byte_order": "ABCD", "decimals": 2, "unit": "kW",
+                  "transform": { "type": "none" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
