@@ -102,7 +102,7 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
     }
 
     if (!client_.set_slave_id(config_.slave_id) ||
-        !client_.write_coil(channel->do_no, request.target)) {
+        !client_.write_coil(config_.do_start_addr + channel->do_no, request.target)) {
         result.err_code = ControlError::DoWriteFailed;
         return result;
     }
@@ -189,7 +189,7 @@ const DoChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
 
 bool ControlLoop::read_di_block(uint8_t* bits) {
     return client_.set_slave_id(config_.slave_id) &&
-           client_.read_discrete_inputs(0, kIoCount, bits);
+           client_.read_discrete_inputs(config_.di_start_addr, kIoCount, bits);
 }
 
 void ControlLoop::mark_di_timeout() {

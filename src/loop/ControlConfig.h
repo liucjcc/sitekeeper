@@ -25,6 +25,8 @@ struct ControlConfig {
     std::string serial_port;
     std::string serial_settings;
     int         slave_id = -1;                  // -1 = 继承全局默认
+    int         do_start_addr = 0;              // 逻辑 do_no 对应的线圈起始地址
+    int         di_start_addr = 0;              // 逻辑 di_no 对应的离散输入起始地址
     int         di_poll_interval_ms = 1000;     // DI 常态轮询周期
     int         confirm_poll_interval_ms = 150; // 等待反馈时的提速周期
     std::vector<DoChannelConfig> do_channels;

@@ -252,6 +252,8 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
     out.serial_port = jc.value("serial_port", std::string());
     out.serial_settings = jc.value("serial_settings", std::string());
     out.slave_id = jc.value("slave_id", -1);
+    out.do_start_addr = jc.value("do_start_addr", 0);
+    out.di_start_addr = jc.value("di_start_addr", 0);
     out.di_poll_interval_ms = jc.value("di_poll_interval_ms", 1000);
     out.confirm_poll_interval_ms = jc.value("confirm_poll_interval_ms", 150);
 
@@ -538,6 +540,10 @@ bool ModbusConfig::validate(std::string& error) const {
         }
         if (control_.slave_id < 0) {
             error = "control: 缺少 slave_id";
+            return false;
+        }
+        if (control_.do_start_addr < 0 || control_.di_start_addr < 0) {
+            error = "control: do_start_addr/di_start_addr 不能为负";
             return false;
         }
         if (control_.do_channels.empty() && control_.di_channels.empty()) {
