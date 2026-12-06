@@ -7,28 +7,30 @@
 // 控制部分的静态配置：控制专用串口 + 一个 8DO/8DI 从站。
 // 与采集配置（ModbusConfig）互不依赖。
 
-struct DoChannelConfig {
+struct DOChannelConfig {
     uint8_t     do_no = 0;
-    std::string name;
+    std::string name;                       // 英文标识
+    std::string label;                      // 中文显示名（可空）
     int         confirm_di = -1;            // 对应反馈 DI；-1 = 无反馈
-    int         confirm_value = 1;          // 期望反馈值（合闸=1）
+    int         confirm_value = 1;          // 合闸（target=1）时的期望反馈值；开闸取其反
     int         confirm_timeout_ms = 5000;  // 反馈超时窗口
 };
 
-struct DiChannelConfig {
+struct DIChannelConfig {
     uint8_t     di_no = 0;
-    std::string name;
+    std::string name;                       // 英文标识
+    std::string label;                      // 中文显示名（可空）
 };
 
 struct ControlConfig {
     std::string port_label;
-    std::string serial_port;
-    std::string serial_settings;
+    std::string port_name;
+    std::string port_settings;
     int         slave_id = -1;                  // -1 = 继承全局默认
     int         do_start_addr = 0;              // 逻辑 do_no 对应的线圈起始地址
     int         di_start_addr = 0;              // 逻辑 di_no 对应的离散输入起始地址
     int         di_poll_interval_ms = 1000;     // DI 常态轮询周期
     int         confirm_poll_interval_ms = 150; // 等待反馈时的提速周期
-    std::vector<DoChannelConfig> do_channels;
-    std::vector<DiChannelConfig> di_channels;
+    std::vector<DOChannelConfig> do_channels;
+    std::vector<DIChannelConfig> di_channels;
 };

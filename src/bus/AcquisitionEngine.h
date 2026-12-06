@@ -20,15 +20,38 @@ class AcquisitionEngine {
 public:
     using FrameCallback = std::function<void(const AcquisitionFrame&)>;
 
+    /**
+     * @brief 构造采集引擎（未启动状态）。
+     */
     AcquisitionEngine();
+
+    /**
+     * @brief 析构：若仍在运行则先停止线程。
+     */
     ~AcquisitionEngine();
 
     AcquisitionEngine(const AcquisitionEngine&) = delete;
     AcquisitionEngine& operator=(const AcquisitionEngine&) = delete;
 
+    /**
+     * @brief 启动采集：生成计划、建立连接并启动轮询线程。
+     * @param[in]  port     本端口配置，生命周期须长于引擎。
+     * @param[in]  tags     全局编译点表，生命周期须长于引擎。
+     * @param[in]  on_frame 整帧回调，在采集线程内同步调用。
+     * @param[out] error    失败原因。
+     * @return 成功返回 true。
+     */
     bool start(const PortConfig& port, const CompiledTags& tags,
                FrameCallback on_frame, std::string& error);
+
+    /**
+     * @brief 停止轮询并等待线程退出（可重复调用）。
+     */
     void stop();
+
+    /**
+     * @brief 是否正在运行。
+     */
     bool running() const { return running_; }
 
 private:
@@ -46,9 +69,28 @@ private:
         std::vector<BlockPlan> blocks;
     };
 
+    /**
+     * @brief 由配置生成本引擎的三层采集计划（通道/块/寄存器组）。
+     * @param[out] error 失败原因（如计划为空）。
+     * @return 成功返回 true。
+     */
     bool build_plan(std::string& error);
+
+    /**
+     * @brief 按 port_settings 建立 RTU 或 TCP 连接。
+     * @param[out] error 失败原因。
+     * @return 成功返回 true。
+     */
     bool open_client(std::string& error);
+
+    /**
+     * @brief 轮询线程主函数：绝对节拍调度，处理落后时不追赶。
+     */
     void run();
+
+    /**
+     * @brief 执行一轮采集（逐通道/块读取、解码）并回调整帧。
+     */
     void poll_once();
 
     const PortConfig*   port_ = nullptr;

@@ -1,4 +1,4 @@
-#include "loop/ControlLoop.h"
+#include "control/ControlLoop.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -58,11 +58,11 @@ void ControlLoop::stop() {
 }
 
 bool ControlLoop::open_client(std::string& error) {
-    if (config_.serial_settings == "tcp") {
+    if (config_.port_settings == "tcp") {
         std::string host;
         int port = 0;
-        if (!split_host_port(config_.serial_port, host, port)) {
-            error = "控制口地址非法: " + config_.serial_port;
+        if (!split_host_port(config_.port_name, host, port)) {
+            error = "控制口地址非法: " + config_.port_name;
             return false;
         }
         if (!client_.open_tcp(host, port, config_.slave_id)) {
@@ -73,11 +73,11 @@ bool ControlLoop::open_client(std::string& error) {
     }
 
     SerialSettings settings;
-    if (!ModbusClient::parse_serial_settings(config_.serial_settings, settings)) {
+    if (!ModbusClient::parse_serial_settings(config_.port_settings, settings)) {
         error = settings.error;
         return false;
     }
-    if (!client_.open_rtu(config_.serial_port, settings, config_.slave_id)) {
+    if (!client_.open_rtu(config_.port_name, settings, config_.slave_id)) {
         error = client_.get_error();
         return false;
     }
@@ -95,7 +95,7 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
         return result;
     }
 
-    const DoChannelConfig* channel = find_do(request.do_no);
+    const DOChannelConfig* channel = find_do(request.do_no);
     if (channel == nullptr) {
         result.err_code = ControlError::NoChannel;
         return result;
@@ -124,6 +124,8 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::milliseconds(channel->confirm_timeout_ms);
 
+    const int expected = request.target ? channel->confirm_value
+                                        : !channel->confirm_value;
     bool confirmed = false;
     bool di_read_failed = false;
     for (;;) {
@@ -131,7 +133,7 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
         const int bit = read_di_bit(channel->confirm_di, ok);
         if (ok) {
             result.actual_di = bit;
-            if (bit == channel->confirm_value) {
+            if (bit == expected) {
                 confirmed = true;
                 break;
             }
@@ -180,7 +182,25 @@ ControlIoValue ControlLoop::do_state(uint8_t do_no) const {
     return do_cache_[do_no];
 }
 
-const DoChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
+uint16_t ControlLoop::di_mask() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    uint16_t mask = 0;
+    for (int i = 0; i < kIoCount; ++i) {
+        if (di_cache_[i].value) mask |= static_cast<uint16_t>(1u << i);
+    }
+    return mask;
+}
+
+uint16_t ControlLoop::do_mask() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    uint16_t mask = 0;
+    for (int i = 0; i < kIoCount; ++i) {
+        if (do_cache_[i].value) mask |= static_cast<uint16_t>(1u << i);
+    }
+    return mask;
+}
+
+const DOChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
     for (const auto& ch : config_.do_channels) {
         if (ch.do_no == do_no) return &ch;
     }

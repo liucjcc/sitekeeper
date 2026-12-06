@@ -80,7 +80,7 @@ bool AcquisitionEngine::build_plan(std::string& error) {
                 group.reg = &reg;
                 group.word_offset = reg.offset;
                 for (const auto& tag : tags_->table.tags) {
-                    if (tag.device_id == ch.id && tag.reg == &reg) {
+                    if (tag.channel_id == ch.id && tag.reg == &reg) {
                         group.tag_ids.push_back(tag.id);
                     }
                 }
@@ -101,14 +101,15 @@ bool AcquisitionEngine::build_plan(std::string& error) {
 }
 
 bool AcquisitionEngine::open_client(std::string& error) {
-    if (port_->serial_settings == "tcp") {
+    // 初始从站地址只是占位，首轮轮询前会按通道 set_slave_id
+    if (port_->port_settings == "tcp") {
         std::string host;
         int tcp_port = 0;
-        if (!split_host_port(port_->serial_port, host, tcp_port)) {
-            error = "端口 " + port_->port_label + ": TCP 地址非法 '" + port_->serial_port + "'";
+        if (!split_host_port(port_->port_name, host, tcp_port)) {
+            error = "端口 " + port_->port_label + ": TCP 地址非法 '" + port_->port_name + "'";
             return false;
         }
-        if (!client_.open_tcp(host, tcp_port, port_->slave_id)) {
+        if (!client_.open_tcp(host, tcp_port, 0xFF)) {
             error = "端口 " + port_->port_label + ": " + client_.get_error();
             return false;
         }
@@ -116,11 +117,11 @@ bool AcquisitionEngine::open_client(std::string& error) {
     }
 
     SerialSettings settings;
-    if (!ModbusClient::parse_serial_settings(port_->serial_settings, settings)) {
+    if (!ModbusClient::parse_serial_settings(port_->port_settings, settings)) {
         error = "端口 " + port_->port_label + ": " + settings.error;
         return false;
     }
-    if (!client_.open_rtu(port_->serial_port, settings, port_->slave_id)) {
+    if (!client_.open_rtu(port_->port_name, settings, 1)) {
         error = "端口 " + port_->port_label + ": " + client_.get_error();
         return false;
     }
@@ -188,11 +189,17 @@ void AcquisitionEngine::poll_once() {
     }
 
     frame_.ts_ms = now_ms();
-    for (auto& point : frame_.points) {
-        if (point.quality == Quality::Good || point.quality == Quality::Timeout) {
-            point.ts_ms = frame_.ts_ms;
+    // 本引擎负责的点位统一打时间戳（含解码失败 Bad），SnapshotStore 据此判断本帧覆盖面
+    for (const auto& channel : plan_) {
+        for (const auto& block : channel.blocks) {
+            for (const auto& group : block.regs) {
+                for (uint32_t id : group.tag_ids) {
+                    frame_.points[id].ts_ms = frame_.ts_ms;
+                }
+            }
         }
     }
 
-    if (callback_) callback_(frame_);
+    if (callback_) 
+        callback_(frame_);
 }

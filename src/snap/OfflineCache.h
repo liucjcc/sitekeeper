@@ -11,12 +11,43 @@
 class OfflineCache
 {
 public:
+    /**
+     * @brief 打开（或创建）缓存目录并扫描已有文件重建内存索引。
+     * @param[in]  dir        缓存目录路径。
+     * @param[in]  max_frames 最多保留帧数，超出时丢弃最旧帧。
+     * @param[out] error      失败原因。
+     * @return 成功返回 true。
+     */
     bool open(const std::string& dir, size_t max_frames, std::string& error);
+
+    /**
+     * @brief 关闭缓存，释放文件与内存索引。
+     */
     void close();
 
-    bool push(const AcquisitionFrame& frame);       // 落盘一帧
-    bool peek(AcquisitionFrame& frame) const;       // 读最早一帧（不删除）
-    bool pop();                                     // 补传成功后删除
+    /**
+     * @brief 追加一帧到缓存并落盘。
+     * @param[in] frame 待缓存帧。
+     * @return 成功返回 true。
+     */
+    bool push(const AcquisitionFrame& frame);
+
+    /**
+     * @brief 读取最早一帧但不删除。
+     * @param[out] frame 输出帧。
+     * @return 成功返回 true；缓存为空返回 false。
+     */
+    bool peek(AcquisitionFrame& frame) const;
+
+    /**
+     * @brief 删除最早一帧（补传成功后调用）。
+     * @return 成功返回 true。
+     */
+    bool pop();
+
+    /**
+     * @brief 当前缓存帧数。
+     */
     size_t size() const;
 
 private:

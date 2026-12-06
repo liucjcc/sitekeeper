@@ -19,6 +19,8 @@ compile_commands.json
 
 # ===== VS2019 =====
 .vs/
+obj/
+bin/
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user

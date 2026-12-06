@@ -32,9 +32,19 @@ bool reg_type_from_string(const std::string& s, RegValueType& t) {
     else if (s == "int32")  t = RegValueType::Int32;
     else if (s == "uint32") t = RegValueType::Uint32;
     else if (s == "float")  t = RegValueType::Float;
-    else if (s == "string") t = RegValueType::String;
     else return false;
     return true;
+}
+
+int type_register_width(RegValueType type) {
+    switch (type) {
+    case RegValueType::Int32:
+    case RegValueType::Uint32:
+    case RegValueType::Float:
+        return 2;
+    default:
+        return 1;
+    }
 }
 
 bool byte_order_from_string(const std::string& s,
@@ -53,16 +63,10 @@ bool byte_order_from_string(const std::string& s,
     return true;
 }
 
-bool string_byte_order_from_string(const std::string& s, StringByteOrder& sbo) {
-    if (s == "HighLow") { sbo = StringByteOrder::HighLow; return true; }
-    if (s == "LowHigh") { sbo = StringByteOrder::LowHigh; return true; }
-    return false;
-}
-
 bool transform_type_from_string(const std::string& s, TransformType& t) {
     if (s == "none")    t = TransformType::None;
     else if (s == "formula") t = TransformType::Formula;
-    else if (s == "bcd")     t = TransformType::Bcd;
+    else if (s == "bcd")     t = TransformType::BCD;
     else return false;
     return true;
 }
@@ -79,9 +83,8 @@ bool parse_register(const json& jr,
         return false;
     }
     reg.offset = jr["offset"].get<int>();
-    reg.length = jr.value("length", 1);
     reg.name = jr.value("name", std::string());
-    reg.decimals = jr.value("decimals", 0);
+    reg.label = jr.value("label", std::string());
     reg.unit = jr.value("unit", std::string());
 
     const std::string type = jr.value("type", std::string());
@@ -89,17 +92,31 @@ bool parse_register(const json& jr,
         error = where + ": 未知类型 '" + type + "'";
         return false;
     }
+    reg.length = type_register_width(reg.type);
+    const int default_decimals =
+        (reg.type == RegValueType::Float) ? 5 : 0;
+    reg.decimals = jr.value("decimals", default_decimals);
 
     const std::string bo = jr.value("byte_order", std::string("none"));
     if (!byte_order_from_string(bo, presets, reg.byte_order)) {
         error = where + ": 未知 byte_order '" + bo + "'";
         return false;
     }
-
-    const std::string sbo = jr.value("string_byte_order", std::string("HighLow"));
-    if (!string_byte_order_from_string(sbo, reg.string_byte_order)) {
-        error = where + ": 未知 string_byte_order '" + sbo + "'";
-        return false;
+    // 未显式指定字节序时启用 preset 默认：类型键（INT32/UINT32/FLOAT）→ default。
+    // byte_order 只影响 32 位解码，16 位/位点位不参与。
+    if (reg.byte_order == ByteOrder32::None) {
+        const char* type_key = nullptr;
+        switch (reg.type) {
+        case RegValueType::Int32:  type_key = "INT32";  break;
+        case RegValueType::Uint32: type_key = "UINT32"; break;
+        case RegValueType::Float:  type_key = "FLOAT";  break;
+        default: break;
+        }
+        if (type_key != nullptr) {
+            auto it = presets.find(type_key);
+            if (it == presets.end()) it = presets.find("default");
+            if (it != presets.end()) reg.byte_order = it->second;
+        }
     }
 
     if (jr.contains("limit")) {
@@ -122,6 +139,7 @@ bool parse_register(const json& jr,
             BitConfig bit;
             bit.bit = jb["bit"].get<int>();
             bit.name = jb.value("name", std::string());
+            bit.label = jb.value("label", std::string());
             reg.bits.push_back(bit);
         }
     }
@@ -180,11 +198,6 @@ bool parse_channel(const json& jc,
         error = where + ": channel 必须是对象";
         return false;
     }
-    if (!jc.contains("id") || !jc["id"].is_number_integer()) {
-        error = where + ": channel 缺少必填字段 'id'";
-        return false;
-    }
-    ch.id = jc["id"].get<int>();
     ch.name = jc.value("name", std::string());
     ch.label = jc.value("label", std::string());
     ch.slave_id = jc.value("slave_id", -1);
@@ -214,19 +227,11 @@ bool parse_port(const json& jp,
         return false;
     }
     port.port_label = jp.value("port_label", std::string());
-    port.serial_port = jp.value("serial_port", std::string());
-    port.serial_settings = jp.value("serial_settings", std::string());
-    port.slave_id = jp.value("slave_id", -1);
+    port.enable = jp.value("enable", true);
+    port.port_name = jp.value("port_name", std::string());
+    port.port_settings = jp.value("port_settings", std::string());
     port.poll_interval_ms = jp.value("poll_interval_ms", 1000);
     port.states_register = static_cast<int16_t>(jp.value("states_register", 0));
-
-    if (jp.contains("gps_config")) {
-        const auto& jg = jp["gps_config"];
-        port.gps.lon_addr = static_cast<int16_t>(jg.value("lon_addr", -1));
-        port.gps.lat_addr = static_cast<int16_t>(jg.value("lat_addr", -1));
-        port.gps.utc_addr = static_cast<int16_t>(jg.value("utc_addr", -1));
-        port.gps.valid_addr = static_cast<int16_t>(jg.value("valid_addr", -1));
-    }
 
     if (!jp.contains("channels") || !jp["channels"].is_array()) {
         error = where + ": port 缺少 'channels' 数组";
@@ -249,8 +254,8 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
         return false;
     }
     out.port_label = jc.value("port_label", std::string());
-    out.serial_port = jc.value("serial_port", std::string());
-    out.serial_settings = jc.value("serial_settings", std::string());
+    out.port_name = jc.value("port_name", std::string());
+    out.port_settings = jc.value("port_settings", std::string());
     out.slave_id = jc.value("slave_id", -1);
     out.do_start_addr = jc.value("do_start_addr", 0);
     out.di_start_addr = jc.value("di_start_addr", 0);
@@ -269,9 +274,10 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
                 error = where + ": 缺少必填字段 'do_no'";
                 return false;
             }
-            DoChannelConfig dc;
+            DOChannelConfig dc;
             dc.do_no = static_cast<uint8_t>(jd["do_no"].get<int>());
             dc.name = jd.value("name", std::string());
+            dc.label = jd.value("label", std::string());
             dc.confirm_di = jd.value("confirm_di", -1);
             dc.confirm_value = jd.value("confirm_value", 1);
             dc.confirm_timeout_ms = jd.value("confirm_timeout_ms", 5000);
@@ -292,9 +298,10 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
                 error = where + ": 缺少必填字段 'di_no'";
                 return false;
             }
-            DiChannelConfig dc;
+            DIChannelConfig dc;
             dc.di_no = static_cast<uint8_t>(jd["di_no"].get<int>());
             dc.name = jd.value("name", std::string());
+            dc.label = jd.value("label", std::string());
             out.di_channels.push_back(dc);
             ++idx;
         }
@@ -302,7 +309,57 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
     return true;
 }
 
-} // namespace
+bool parse_console(const json& jc, ConsoleConfig& out, std::string& error) {
+    if (!jc.is_object()) {
+        error = "console 必须是对象";
+        return false;
+    }
+    out.port = jc.value("port", 9000);
+    return true;
+}
+
+bool parse_linkage(const json& jl, std::vector<LinkageConfig>& out, std::string& error) {
+    if (!jl.is_array()) {
+        error = "linkage 必须是数组";
+        return false;
+    }
+    int idx = 0;
+    for (const auto& jr : jl) {
+        std::string where = "linkage[" + std::to_string(idx) + "]";
+        if (!jr.is_object()) {
+            error = where + ": linkage 规则必须是对象";
+            return false;
+        }
+        LinkageConfig rule;
+        rule.name = jr.value("name", std::string());
+        rule.label = jr.value("label", std::string());
+        rule.enable = jr.value("enable", true);
+        rule.channel = jr.value("channel", std::string());
+        rule.reg = jr.value("reg", std::string());
+
+        const std::string level = jr.value("level", std::string());
+        if (level == "high")      rule.high = true;
+        else if (level == "low")  rule.high = false;
+        else {
+            error = where + ": level 必须是 'high' 或 'low'";
+            return false;
+        }
+
+        if (!jr.contains("do_no") || !jr["do_no"].is_number_integer()) {
+            error = where + ": 缺少必填字段 'do_no'";
+            return false;
+        }
+        rule.do_no = jr["do_no"].get<int>();
+        rule.target = jr.value("target", true);
+        rule.restore = jr.value("restore", true);
+
+        out.push_back(rule);
+        ++idx;
+    }
+    return true;
+}
+
+}
 
 bool ModbusConfig::load_config(const std::string& filepath, std::string& error) {
     error.clear();
@@ -310,7 +367,9 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
     byte_order_presets_.clear();
     control_ = ControlConfig();
     has_control_ = false;
-    string_byte_order_ = StringByteOrder::HighLow;
+    linkages_.clear();
+    console_ = ConsoleConfig();
+    has_console_ = false;
 
     json root;
     if (!read_json_file(filepath, root, error)) return false;
@@ -318,12 +377,6 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
     try {
         if (!root.is_object()) {
             error = "配置根节点必须是对象";
-            return false;
-        }
-
-        const std::string sbo = root.value("string_byte_order", std::string("HighLow"));
-        if (!string_byte_order_from_string(sbo, string_byte_order_)) {
-            error = "根节点: 未知 string_byte_order '" + sbo + "'";
             return false;
         }
 
@@ -357,30 +410,36 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
             ++pidx;
         }
 
+        int next_id = 1;
+        for (auto& port : ports_) {
+            for (auto& ch : port.channels) {
+                ch.id = next_id++;
+            }
+        }
+
         if (root.contains("control")) {
             if (!parse_control(root["control"], control_, error)) return false;
             has_control_ = true;
+        }
+
+        if (root.contains("linkage")) {
+            if (!parse_linkage(root["linkage"], linkages_, error)) return false;
+        }
+
+        if (root.contains("console")) {
+            if (!parse_console(root["console"], console_, error)) return false;
+            has_console_ = true;
         }
     } catch (const std::exception& e) {
         error = std::string("配置字段类型错误: ") + e.what();
         return false;
     }
 
-    resolve_inheritance();
     return validate(error);
-}
-
-void ModbusConfig::resolve_inheritance() {
-    for (auto& port : ports_) {
-        for (auto& ch : port.channels) {
-            if (ch.slave_id < 0) ch.slave_id = port.slave_id;
-        }
-    }
 }
 
 bool ModbusConfig::validate(std::string& error) const {
     std::set<std::string> port_labels;
-    std::set<int> channel_ids;
 
     for (const auto& port : ports_) {
         if (port.port_label.empty()) {
@@ -391,12 +450,12 @@ bool ModbusConfig::validate(std::string& error) const {
             error = "port_label 重复: " + port.port_label;
             return false;
         }
-        if (port.serial_port.empty()) {
-            error = "端口 " + port.port_label + ": serial_port 不能为空";
-            return false;
+        if (!port.enable) {
+            // 停用端口跳过设备参数校验
+            continue;
         }
-        if (port.slave_id < 0) {
-            error = "端口 " + port.port_label + ": 缺少 slave_id";
+        if (port.port_name.empty()) {
+            error = "端口 " + port.port_label + ": port_name 不能为空";
             return false;
         }
         if (port.poll_interval_ms <= 0) {
@@ -407,17 +466,13 @@ bool ModbusConfig::validate(std::string& error) const {
         for (const auto& ch : port.channels) {
             const std::string cwhere =
                 "端口 " + port.port_label + " 通道 " + std::to_string(ch.id);
-            if (ch.id < 0) {
-                error = "端口 " + port.port_label + ": 通道 id 不能为负";
-                return false;
-            }
-            if (!channel_ids.insert(ch.id).second) {
-                error = "通道 id 重复: " + std::to_string(ch.id);
-                return false;
-            }
             if (ch.slave_id < 0) {
-                error = cwhere + ": slave_id 未能解析";
+                error = cwhere + ": 缺少 slave_id";
                 return false;
+            }
+            if (ch.slave_id == 0) {
+                std::cerr << "警告: " << cwhere
+                          << " 的 slave_id = 0（Modbus 广播地址），RTU 从站不应答读取\n";
             }
 
             for (const auto& blk : ch.blocks) {
@@ -432,8 +487,8 @@ bool ModbusConfig::validate(std::string& error) const {
                 for (const auto& reg : blk.registers) {
                     const std::string rwhere =
                         cwhere + " 寄存器 '" + reg.name + "'";
-                    if (reg.offset < 0 || reg.length <= 0) {
-                        error = rwhere + ": offset/length 非法";
+                    if (reg.offset < 0) {
+                        error = rwhere + ": offset 非法";
                         return false;
                     }
                     if (reg.offset + reg.length > blk.length) {
@@ -444,15 +499,6 @@ bool ModbusConfig::validate(std::string& error) const {
                         error = rwhere + ": 缺少 type";
                         return false;
                     }
-
-                    if (reg.type != RegValueType::String &&
-                        reg.type != RegValueType::Float) {
-                        continue; // 数值类型继续做宽度和位检查
-                    }
-                    if (reg.type == RegValueType::Float && reg.length != 2) {
-                        error = rwhere + ": float 必须占 2 个寄存器";
-                        return false;
-                    }
                 }
             }
         }
@@ -460,6 +506,7 @@ bool ModbusConfig::validate(std::string& error) const {
 
     // 数值类型宽度与位定义检查单独一轮，便于读
     for (const auto& port : ports_) {
+        if (!port.enable) continue;
         for (const auto& ch : port.channels) {
             for (const auto& blk : ch.blocks) {
                 for (const auto& reg : blk.registers) {
@@ -467,31 +514,9 @@ bool ModbusConfig::validate(std::string& error) const {
                         "端口 " + port.port_label + " 通道 " + std::to_string(ch.id) +
                         " 寄存器 '" + reg.name + "'";
 
-                    int expect = 0;
-                    switch (reg.type) {
-                    case RegValueType::Bool:
-                    case RegValueType::Int16:
-                    case RegValueType::Uint16:
-                        expect = 1;
-                        break;
-                    case RegValueType::Int32:
-                    case RegValueType::Uint32:
-                    case RegValueType::Float:
-                        expect = 2;
-                        break;
-                    default:
-                        expect = 0;
-                        break;
-                    }
-                    if (expect > 0 && reg.length != expect) {
-                        error = rwhere + ": length 与 type 不匹配";
-                        return false;
-                    }
-
                     if (!reg.bits.empty()) {
-                        if (reg.type == RegValueType::Float ||
-                            reg.type == RegValueType::String) {
-                            error = rwhere + ": float/string 不支持 bits";
+                        if (reg.type == RegValueType::Float) {
+                            error = rwhere + ": float 不支持 bits";
                             return false;
                         }
                         for (const auto& b : reg.bits) {
@@ -507,9 +532,8 @@ bool ModbusConfig::validate(std::string& error) const {
                         error = rwhere + ": formula 表达式为空";
                         return false;
                     }
-                    if (reg.transform.type == TransformType::Bcd) {
+                    if (reg.transform.type == TransformType::BCD) {
                         if (reg.type == RegValueType::Float ||
-                            reg.type == RegValueType::String ||
                             reg.type == RegValueType::Bool) {
                             error = rwhere + ": BCD 仅支持整数类型";
                             return false;
@@ -534,13 +558,17 @@ bool ModbusConfig::validate(std::string& error) const {
             error = "control: port_label 不能为空";
             return false;
         }
-        if (control_.serial_port.empty()) {
-            error = "control: serial_port 不能为空";
+        if (control_.port_name.empty()) {
+            error = "control: port_name 不能为空";
             return false;
         }
         if (control_.slave_id < 0) {
             error = "control: 缺少 slave_id";
             return false;
+        }
+        if (control_.slave_id == 0) {
+            std::cerr << "警告: control 的 slave_id = 0（Modbus 广播地址），"
+                         "写入将广播到所有从站且读取无应答\n";
         }
         if (control_.do_start_addr < 0 || control_.di_start_addr < 0) {
             error = "control: do_start_addr/di_start_addr 不能为负";
@@ -590,6 +618,51 @@ bool ModbusConfig::validate(std::string& error) const {
         }
     }
 
+    if (has_console_) {
+        if (console_.port < 1 || console_.port > 65535) {
+            error = "console: port 超出 1~65535 范围";
+            return false;
+        }
+    }
+
+    std::set<int> linkage_do_nos;
+    for (const auto& rule : linkages_) {
+        if (!rule.enable) continue;
+        const std::string rwhere = "linkage 规则 '" + display_name(rule) + "'";
+        if (!has_control_) {
+            error = rwhere + ": 配置了联动但没有 control 段";
+            return false;
+        }
+        if (rule.channel.empty()) {
+            error = rwhere + ": 缺少 'channel'";
+            return false;
+        }
+        if (rule.reg.empty()) {
+            error = rwhere + ": 缺少 'reg'";
+            return false;
+        }
+        if (rule.do_no < 0 || rule.do_no > 7) {
+            error = rwhere + ": do_no 超出 0~7 范围";
+            return false;
+        }
+        bool do_defined = false;
+        for (const auto& d : control_.do_channels) {
+            if (d.do_no == rule.do_no) {
+                do_defined = true;
+                break;
+            }
+        }
+        if (!do_defined) {
+            error = rwhere + ": do_no " + std::to_string(rule.do_no) +
+                    " 未在 control.do_channels 中定义";
+            return false;
+        }
+        if (!linkage_do_nos.insert(rule.do_no).second) {
+            std::cerr << "警告: " << rwhere << ": DO" << rule.do_no
+                      << " 被多条联动规则使用，动作会相互覆盖\n";
+        }
+    }
+
     return true;
 }
 
@@ -612,24 +685,26 @@ const ChannelConfig* ModbusConfig::find_channel(int channel_id) const {
 void ModbusConfig::print_config() const {
     std::cout << "== ModbusConfig ==" << std::endl;
     for (const auto& port : ports_) {
-        std::cout << "Port " << port.port_label << " (" << port.serial_port
-                  << ", " << port.serial_settings << ", slave=" << port.slave_id
+        std::cout << "Port " << port.port_label;
+        if (!port.enable) std::cout << " [disabled]";
+        std::cout << " (" << port.port_name
+                  << ", " << port.port_settings
                   << ", poll=" << port.poll_interval_ms << "ms)" << std::endl;
         for (const auto& ch : port.channels) {
-            std::cout << "  Channel " << ch.id << " " << ch.name << " ["
-                      << ch.label << "] slave=" << ch.slave_id << std::endl;
+            std::cout << "  Channel " << ch.id << " " << display_name(ch)
+                      << " slave=" << ch.slave_id << std::endl;
             for (const auto& blk : ch.blocks) {
                 std::cout << "    Block @" << blk.start_addr
                           << " len=" << blk.length;
                 if (!blk.description.empty()) std::cout << " (" << blk.description << ")";
                 std::cout << std::endl;
                 for (const auto& reg : blk.registers) {
-                    std::cout << "      +" << reg.offset << " " << reg.name
+                    std::cout << "      +" << reg.offset << " " << display_name(reg)
                               << " : " << value_type_to_string(reg.type);
                     if (!reg.bits.empty()) std::cout << " bits=" << reg.bits.size();
                     if (reg.transform.type == TransformType::Formula)
                         std::cout << " formula=" << reg.transform.expression;
-                    if (reg.transform.type == TransformType::Bcd)
+                    if (reg.transform.type == TransformType::BCD)
                         std::cout << " bcd=" << reg.transform.bcd_digits;
                     std::cout << std::endl;
                 }
@@ -637,10 +712,14 @@ void ModbusConfig::print_config() const {
         }
     }
     if (has_control_) {
-        std::cout << "Control " << control_.port_label << " (" << control_.serial_port
+        std::cout << "Control " << control_.port_label << " (" << control_.port_name
                   << ", slave=" << control_.slave_id << ")" << std::endl;
         std::cout << "  DO: " << control_.do_channels.size()
                   << "  DI: " << control_.di_channels.size() << std::endl;
+    }
+    if (has_console_) {
+        std::cout << "Console 0.0.0.0:" << console_.port
+                  << "（单客户端，无密码）" << std::endl;
     }
 }
 
@@ -652,7 +731,6 @@ std::string value_type_to_string(RegValueType type) {
     case RegValueType::Int32:  return "int32";
     case RegValueType::Uint32: return "uint32";
     case RegValueType::Float:  return "float";
-    case RegValueType::String: return "string";
     default:                   return "unknown";
     }
 }

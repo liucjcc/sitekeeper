@@ -5,7 +5,25 @@
 #include <string>
 #include <vector>
 
-#include "loop/ControlConfig.h"
+#include "control/ControlConfig.h"
+
+// 配置文件可选字段与默认值（只写非默认值即可）：
+//   port     enable(true)  poll_interval_ms(1000)  states_register(0)
+//   channel  name("")  label("")  仅显示用
+//   block    description("")  仅显示用
+//   register length(按 type 推导)  byte_order(none；32 位类型先查 preset)
+//            decimals(float 缺省 5，其他类型 0)  unit("")  limit(无)  bits(无)  transform(none)
+//   control  di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
+//   DO 通道  confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
+//   linkage  无（规则 enable(true) target(true) restore(true)）
+//   console  port(9000)（根节存在即启用）
+//
+// 必填字段：
+//   port    port_label / port_name / port_settings / channels
+//   启用端口的 channel  slave_id
+//   block   start_addr / length
+//   register offset / type
+//   control slave_id；DO/DI 通道 do_no / di_no
 
 enum class RegValueType : uint8_t {
     Unknown = 0,
@@ -14,13 +32,11 @@ enum class RegValueType : uint8_t {
     Uint16,
     Int32,
     Uint32,
-    Float,
-    String
+    Float
 };
 
 enum class ByteOrder32 : uint8_t { None = 0, ABCD, BADC, CDAB, DCBA };
-enum class StringByteOrder : uint8_t { HighLow = 0, LowHigh };
-enum class TransformType : uint8_t { None = 0, Formula, Bcd };
+enum class TransformType : uint8_t { None = 0, Formula, BCD };
 
 struct ValueRange {
     double min_limit = 0.0;
@@ -30,7 +46,8 @@ struct ValueRange {
 // 状态寄存器内的位定义，一个寄存器可展开出多个点位
 struct BitConfig {
     int         bit = 0;
-    std::string name;
+    std::string name;    // 英文标识
+    std::string label;   // 中文显示名（可空）
 };
 
 struct TransformConfig {
@@ -41,12 +58,12 @@ struct TransformConfig {
 
 struct RegisterConfig {
     int             offset = 0;      // 相对 BlockConfig::start_addr
-    int             length = 1;      // 占用寄存器数
-    std::string     name;
+    int             length = 1;      // 占用寄存器数（解析时由 type 推导：16 位=1，32 位/float=2）
+    std::string     name;            // 英文标识
+    std::string     label;           // 中文显示名（可空）
     RegValueType    type = RegValueType::Unknown;
     ByteOrder32     byte_order = ByteOrder32::None;
-    StringByteOrder string_byte_order = StringByteOrder::HighLow;
-    int             decimals = 0;
+    int             decimals = 0;    // 小数位；未配置时 float 默认 5，其他类型 0
     std::string     unit;
     bool            has_limit = false;
     ValueRange      limit;
@@ -62,57 +79,156 @@ struct BlockConfig {
 };
 
 struct ChannelConfig {
-    int         id = 0;
-    std::string name;
-    std::string label;
-    int         slave_id = -1;       // -1 = 继承所在端口
+    int         id = 0;              // 运行期编号（加载时按端口→通道顺序自动分配，1 起）
+    std::string name;                // 英文标识
+    std::string label;               // 中文显示名（可空）
+    int         slave_id = -1;       // 从站地址（必填）
     std::vector<BlockConfig> blocks;
 };
 
-struct GpsConfig {
-    int16_t lon_addr = -1;
-    int16_t lat_addr = -1;
-    int16_t utc_addr = -1;
-    int16_t valid_addr = -1;
+// 现场联动规则：某点位告警等级 → 控制 DO。
+// channel/reg 按 name 引用，加载时（LinkageController::start）解析成 tag id，
+// 名字写错或触发点无 limit 会直接报配置错误。
+struct LinkageConfig {
+    std::string name;                // 英文标识（显示用）
+    std::string label;               // 中文显示名（可空）
+    bool        enable = true;
+    std::string channel;             // 触发点所属通道 name
+    std::string reg;                 // 触发点寄存器 name
+    bool        high = true;         // true = 高告警触发，false = 低告警触发
+    int         do_no = -1;          // 动作 DO 通道号 0..7
+    bool        target = true;       // 触发时写入的 DO 值
+    bool        restore = true;      // 告警恢复后写反向值复位
+};
+
+/**
+ * @brief 显示名：优先 label（中文），未配置时回退 name（英文标识）。
+ */
+inline const std::string& display_name(const ChannelConfig& ch) {
+    return ch.label.empty() ? ch.name : ch.label;
+}
+
+inline const std::string& display_name(const RegisterConfig& reg) {
+    return reg.label.empty() ? reg.name : reg.label;
+}
+
+inline const std::string& display_name(const BitConfig& bit) {
+    return bit.label.empty() ? bit.name : bit.label;
+}
+
+inline const std::string& display_name(const LinkageConfig& rule) {
+    return rule.label.empty() ? rule.name : rule.label;
+}
+
+
+// 内置控制台（TCP 行服务器）：根节存在即启用，v1 单客户端、无密码。
+struct ConsoleConfig {
+    int port = 9000;                 // 监听端口
 };
 
 // 一个串口（RS232/RS485/TCP-over-serial）
 struct PortConfig {
     std::string  port_label;
-    std::string  serial_port;
-    std::string  serial_settings;
-    int          slave_id = -1;          // 端口默认从站地址
+    bool         enable = true;          // false = 停用：不校验、不编译点位、不启动采集
+    std::string  port_name;
+    std::string  port_settings;
     int          poll_interval_ms = 1000;
     int16_t      states_register = 0;
-    GpsConfig    gps;
     std::vector<ChannelConfig> channels;
 };
 
-// 配置加载器：启动时读一次 JSON，解析 + 校验 + 继承 resolve。
+// 配置加载器：启动时读一次 JSON，解析 + 校验。
 class ModbusConfig {
 public:
+    /**
+     * @brief 加载并解析 JSON 配置，完成校验。
+     * @param[in]  filepath 配置文件路径。
+     * @param[out] error    失败原因。
+     * @return 成功返回 true。
+     */
     bool load_config(const std::string& filepath, std::string& error);
 
+    /**
+     * @brief 全部端口配置。
+     */
     const std::vector<PortConfig>& ports() const { return ports_; }
-    const ControlConfig& control() const { return control_; }
-    bool has_control() const { return has_control_; }
-    StringByteOrder string_byte_order() const { return string_byte_order_; }
 
+    /**
+     * @brief control 节配置（未配置时返回默认空对象）。
+     */
+    const ControlConfig& control() const { return control_; }
+
+    /**
+     * @brief 配置中是否存在 control 节。
+     */
+    bool has_control() const { return has_control_; }
+
+    /**
+     * @brief 联动规则列表。
+     */
+    const std::vector<LinkageConfig>& linkages() const { return linkages_; }
+
+    /**
+     * @brief 配置中是否存在联动规则。
+     */
+    bool has_linkage() const { return !linkages_.empty(); }
+
+    /**
+     * @brief console 节配置（未配置时返回默认空对象）。
+     */
+    const ConsoleConfig& console() const { return console_; }
+
+    /**
+     * @brief 配置中是否存在 console 节（存在即启用）。
+     */
+    bool has_console() const { return has_console_; }
+
+    /**
+     * @brief 按 port_label 查找端口。
+     * @param[in] port_label 端口标签。
+     * @return 命中返回指针；不存在返回 nullptr。
+     */
     const PortConfig* find_port(const std::string& port_label) const;
+
+    /**
+     * @brief 按通道 id 跨端口查找通道。
+     * @param[in] channel_id 通道 id。
+     * @return 命中返回指针；不存在返回 nullptr。
+     */
     const ChannelConfig* find_channel(int channel_id) const;
 
+    /**
+     * @brief 打印配置概要（端口/通道/块/寄存器）。
+     */
     void print_config() const;
 
 private:
-    void resolve_inheritance();
+    /**
+     * @brief 结构与参数校验（启动时调用一次）。
+     * @param[out] error 失败原因。
+     * @return 合法返回 true。
+     */
     bool validate(std::string& error) const;
 
-    StringByteOrder string_byte_order_ = StringByteOrder::HighLow;
     std::map<std::string, ByteOrder32> byte_order_presets_;
     std::vector<PortConfig> ports_;
     ControlConfig control_;
     bool has_control_ = false;
+    std::vector<LinkageConfig> linkages_;
+    ConsoleConfig console_;
+    bool has_console_ = false;
 };
 
+/**
+ * @brief 寄存器类型枚举转配置字符串。
+ * @param[in] type 寄存器类型。
+ * @return 对应字符串（如 "int16"）。
+ */
 std::string value_type_to_string(RegValueType type);
+
+/**
+ * @brief 字节序枚举转字符串。
+ * @param[in] bo 字节序。
+ * @return 对应字符串（如 "ABCD"）。
+ */
 std::string byte_order_to_string(ByteOrder32 bo);

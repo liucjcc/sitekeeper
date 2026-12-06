@@ -10,10 +10,36 @@
 class SnapshotStore
 {
 public:
-    void apply(const AcquisitionFrame& frame);   // 整帧合并到最新值表
-    PointValue get(uint32_t tag_id) const;       // 越界返回 Bad 默认值
-    std::vector<PointValue> all() const;         // 全量拷贝，供打包上传
+    /**
+     * @brief 把一帧合并到最新值表。
+     *
+     * 只复制 ts_ms != 0 的点位，因此单端口的部分帧覆盖时不会抹掉其他端口的值。
+     *
+     * @param[in] frame 采集帧，尺寸须与当前快照一致（下标 = TagDef::id）。
+     */
+    void apply(const AcquisitionFrame& frame);
+
+    /**
+     * @brief 读取单个点位的最新值。
+     * @param[in] tag_id 点位 id。
+     * @return 最新值；越界返回默认 Bad 值。
+     */
+    PointValue get(uint32_t tag_id) const;
+
+    /**
+     * @brief 全量拷贝当前快照。
+     * @return 点位数组副本，供打包上传。
+     */
+    std::vector<PointValue> all() const;
+
+    /**
+     * @brief 最近一次 apply 的帧序号。
+     */
     uint32_t seq() const;
+
+    /**
+     * @brief 最近一次 apply 的帧时间（epoch 毫秒）。
+     */
     int64_t ts_ms() const;
 
 private:
