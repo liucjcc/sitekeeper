@@ -39,9 +39,6 @@ x86/
 .vs/linux/
 *.remote
 
-# ===== 依赖/第三方（不同步到 GitHub，本地自行准备） =====
-/third_party/
-
 # ===== 运行时产物 =====
 /log/
 *.log
