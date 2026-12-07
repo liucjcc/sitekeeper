@@ -19,6 +19,8 @@
 //                       tagid/value/ts 右对齐，name/unit/port/channel/label 左对齐，
 //                       label（中文显示名）固定为最后一列；中文按 2 列宽，
 //                       等宽字体终端（如新宋体/SimSun）中列可直接对齐。
+//   get sys             返回系统资源快照（CPU/内存/磁盘/运行时长/负载），
+//                       CPU 占用需约 200ms 采样窗口。
 //   ctl do=<0..7> <0|1> 控制 DO；先回 accepted，DI 确认后回 done
 //   get config          下载当前配置文件：先回 "OK config <n>\r\n"，紧跟 n 字节原文
 //   put config <n>      上传配置文件：命令后紧跟 n 字节原文；校验通过后

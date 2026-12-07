@@ -20,6 +20,8 @@
 //   formulas 边缘计算公式：name / expression / inputs 必填，
 //            label / unit / decimals(2) 可选；inputs 把变量名映射到点位名
 //   console  port(9000)（根节存在即启用）
+//   api      port(9100)  token("")  stream_interval_ms(1000，最小 200)  max_clients(2)
+//            （根节存在即启用；token 非空时需 Authorization: Bearer 或 ?token=）
 //
 // 必填字段：
 //   port    port_label / port_name / port_settings / channels
@@ -144,6 +146,15 @@ struct ConsoleConfig {
     int port = 9000;                 // 监听端口
 };
 
+// 内置 HTTP/SSE API 服务（第三方接入）：根节存在即启用。
+// 协议见 docs/设备控制指令设计.md，控制语义与 console ctl 一致。
+struct ApiConfig {
+    int         port = 9100;                // 监听端口
+    std::string token;                      // 访问令牌；空 = 免认证
+    int         stream_interval_ms = 1000;  // SSE 推送周期（最小 200）
+    int         max_clients = 2;            // SSE 最大并发客户端数（线程池上限 4，实际不超过 3）
+};
+
 // 一个串口（RS232/RS485/TCP-over-serial）
 struct PortConfig {
     std::string  port_label;
@@ -207,6 +218,16 @@ public:
     bool has_console() const { return has_console_; }
 
     /**
+     * @brief api 节配置（未配置时返回默认空对象）。
+     */
+    const ApiConfig& api() const { return api_; }
+
+    /**
+     * @brief 配置中是否存在 api 节（存在即启用）。
+     */
+    bool has_api() const { return has_api_; }
+
+    /**
      * @brief 按 port_label 查找端口。
      * @param[in] port_label 端口标签。
      * @return 命中返回指针；不存在返回 nullptr。
@@ -241,6 +262,8 @@ private:
     std::vector<FormulaConfig> formulas_;
     ConsoleConfig console_;
     bool has_console_ = false;
+    ApiConfig api_;
+    bool has_api_ = false;
 };
 
 /**

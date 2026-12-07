@@ -319,6 +319,18 @@ bool parse_console(const json& jc, ConsoleConfig& out, std::string& error) {
     return true;
 }
 
+bool parse_api(const json& ja, ApiConfig& out, std::string& error) {
+    if (!ja.is_object()) {
+        error = "api 必须是对象";
+        return false;
+    }
+    out.port = ja.value("port", 9100);
+    out.token = ja.value("token", std::string());
+    out.stream_interval_ms = ja.value("stream_interval_ms", 1000);
+    out.max_clients = ja.value("max_clients", 2);
+    return true;
+}
+
 bool parse_linkage(const json& jl, std::vector<LinkageConfig>& out, std::string& error) {
     if (!jl.is_array()) {
         error = "linkage 必须是数组";
@@ -410,6 +422,8 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
     formulas_.clear();
     console_ = ConsoleConfig();
     has_console_ = false;
+    api_ = ApiConfig();
+    has_api_ = false;
 
     json root;
     if (!read_json_file(filepath, root, error)) return false;
@@ -473,6 +487,11 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
         if (root.contains("console")) {
             if (!parse_console(root["console"], console_, error)) return false;
             has_console_ = true;
+        }
+
+        if (root.contains("api")) {
+            if (!parse_api(root["api"], api_, error)) return false;
+            has_api_ = true;
         }
     } catch (const std::exception& e) {
         error = std::string("配置字段类型错误: ") + e.what();
@@ -674,6 +693,21 @@ bool ModbusConfig::validate(std::string& error) const {
         }
     }
 
+    if (has_api_) {
+        if (api_.port < 1 || api_.port > 65535) {
+            error = "api: port 超出 1~65535 范围";
+            return false;
+        }
+        if (api_.stream_interval_ms < 200) {
+            error = "api: stream_interval_ms 不能小于 200";
+            return false;
+        }
+        if (api_.max_clients < 1 || api_.max_clients > 64) {
+            error = "api: max_clients 超出 1~64 范围";
+            return false;
+        }
+    }
+
     std::set<int> linkage_do_nos;
     for (const auto& rule : linkages_) {
         if (!rule.enable) continue;
@@ -808,6 +842,11 @@ void ModbusConfig::print_config() const {
     if (has_console_) {
         std::cout << "Console 0.0.0.0:" << console_.port
                   << "（单客户端，无密码）" << std::endl;
+    }
+    if (has_api_) {
+        std::cout << "Api 0.0.0.0:" << api_.port
+                  << "（SSE/HTTP" << (api_.token.empty() ? "，无认证" : "，token 认证")
+                  << "）" << std::endl;
     }
 }
 

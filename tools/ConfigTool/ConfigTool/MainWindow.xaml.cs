@@ -13,6 +13,7 @@ namespace ConfigTool
     public partial class MainWindow : Window
     {
         private const int MaxHosts = 5;
+        private const int ConsolePort = 9000;
         private static readonly int[] Intervals = { 100, 200, 500 };
         private static readonly string HostsFile = Path.Combine(AppContext.BaseDirectory, "hosts.txt");
 
@@ -25,6 +26,7 @@ namespace ConfigTool
         private SnapView? _snapView;
         private ControlView? _controlView;
         private ConfigView? _configView;
+        private ApiView? _apiView;
 
         public MainWindow()
         {
@@ -82,20 +84,15 @@ namespace ConfigTool
             if (_session.IsConnected) return;
             string host = HostCombo.Text.Trim();
             if (host.Length == 0) host = "127.0.0.1";
-            if (!int.TryParse(PortBox.Text.Trim(), out int port) || port < 1 || port > 65535)
-            {
-                MessageBox.Show(this, "端口须为 1..65535", "提示");
-                return;
-            }
 
             ConnectBtn.IsEnabled = false;
-            Log($"正在连接 {host}:{port} ...");
-            string? error = await _session.ConnectAsync(host, port);
+            Log($"正在连接 {host}:{ConsolePort} ...");
+            string? error = await _session.ConnectAsync(host, ConsolePort);
             if (error == null)
             {
                 _session.ResetStats();
                 RememberHost(host);
-                Log($"已连接 {host}:{port}");
+                Log($"已连接 {host}:{ConsolePort}");
             }
             else
             {
@@ -115,7 +112,6 @@ namespace ConfigTool
             DisconnectBtn.IsEnabled = connected;
             AutoTestBtn.IsEnabled = connected;
             HostCombo.IsEnabled = !connected;
-            PortBox.IsEnabled = !connected;
             StatusText.Text = connected ? "已连接" : "未连接";
             StatusText.Foreground = (Brush)FindResource(connected ? "StatusOnlineBrush" : "TextSecondaryBrush");
             StatusDot.Fill = (Brush)FindResource(connected ? "StatusOnlineBrush" : "StatusOfflineBrush");
@@ -138,6 +134,10 @@ namespace ConfigTool
                 case 2:
                     _configView ??= new ConfigView(_session);
                     MainContent.Content = _configView;
+                    break;
+                case 3:
+                    _apiView ??= new ApiView(_session);
+                    MainContent.Content = _apiView;
                     break;
             }
         }

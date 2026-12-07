@@ -151,6 +151,7 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 			else line << "tag" << state.tag_id;
 			line << " = " << state.value << "\n";
 			std::cout << line.str();
+			api_.push_alarm(state);          // SSE event: alarm（api 未启动时进队列暂存）
 		},
 		executor, read_do, alarm_err);
 	if (!alarm_ok) {
@@ -165,9 +166,19 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 			std::cout << "console 启动失败: " << console_err << "\n";
 		}
 	}
+
+	if (config_.has_api()) {
+		std::string api_err;
+		const ControlLoop* api_control = control_.running() ? &control_ : nullptr;
+		if (!api_.start(config_.api(), compiled_, config_,
+			[this] { return snap_.all(); }, executor, api_control, api_err)) {
+			std::cout << "api 启动失败: " << api_err << "\n";
+		}
+	}
 	return true;
 }
 void AppManager::stop() {
+	api_.stop();
 	console_.stop();
 	alarm_.stop();
 	{

@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "tag/ModbusConfig.h"
+#include "sys/SysMonitor.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -303,6 +304,7 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
         reply(client,
               "OK commands:\r\n"
               "  get snap            全部点位最新值\r\n"
+              "  get sys             系统资源（CPU/内存/磁盘/负载）\r\n"
               "  ctl do=<0..7> <0|1> 控制 DO（先回 accepted，DI 确认后回 done）\r\n"
               "  get config          下载配置文件（OK config <n> 后紧跟 n 字节原文）\r\n"
               "  put config <n>      上传配置文件（命令后紧跟 n 字节原文）\r\n"
@@ -329,8 +331,64 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
             reply(client, "OK config " + std::to_string(body.size()) + "\r\n" + body);
             return;
         }
+        if (what == "sys") {
+            SysStatus status;
+            std::string error;
+            if (!read_sys_status(status, error)) {
+                reply(client, "ERR " + error + "\r\n");
+                return;
+            }
+            std::ostringstream out;
+            out.setf(std::ios::fixed);
+            out.precision(1);
+            out << "OK sys\r\n";
+            out << "  cpu    " << status.cpu_percent << "%";
+            for (std::size_t i = 0; i < status.cores.size(); ++i) {
+                out << "  core" << i << ' ' << status.cores[i] << '%';
+            }
+            out << "\r\n";
+
+            const double mem_used_mb =
+                static_cast<double>(status.mem_total_kb - status.mem_avail_kb) / 1024.0;
+            const double mem_total_mb = static_cast<double>(status.mem_total_kb) / 1024.0;
+            const double mem_avail_mb = static_cast<double>(status.mem_avail_kb) / 1024.0;
+            out << "  mem    " << mem_used_mb << '/' << mem_total_mb << " MB"
+                << "  " << (mem_total_mb > 0.0 ? mem_used_mb * 100.0 / mem_total_mb : 0.0) << "%"
+                << "  avail " << mem_avail_mb << " MB\r\n";
+
+            const double disk_used_mb =
+                static_cast<double>(status.disk_total_kb - status.disk_free_kb) / 1024.0;
+            const double disk_total_mb = static_cast<double>(status.disk_total_kb) / 1024.0;
+            out << "  disk   " << disk_used_mb << '/' << disk_total_mb << " MB"
+                << "  " << (disk_total_mb > 0.0 ? disk_used_mb * 100.0 / disk_total_mb : 0.0) << "%"
+                << "  " << status.disk_path << "\r\n";
+
+            const uint64_t days = status.uptime_s / 86400;
+            const uint64_t hours = status.uptime_s % 86400 / 3600;
+            const uint64_t minutes = status.uptime_s % 3600 / 60;
+            const uint64_t seconds = status.uptime_s % 60;
+            char up[40];
+            const unsigned long long h = static_cast<unsigned long long>(hours);
+            const unsigned long long mi = static_cast<unsigned long long>(minutes);
+            const unsigned long long s = static_cast<unsigned long long>(seconds);
+            if (days > 0) {
+                std::snprintf(up, sizeof(up), "%llud %02llu:%02llu:%02llu",
+                              static_cast<unsigned long long>(days), h, mi, s);
+            } else {
+                std::snprintf(up, sizeof(up), "%02llu:%02llu:%02llu", h, mi, s);
+            }
+            out << "  uptime " << up;
+            if (status.procs >= 0) {
+                out.precision(2);
+                out << "  load " << status.load[0] << ' ' << status.load[1]
+                    << ' ' << status.load[2] << "  procs " << status.procs;
+            }
+            out << "\r\nEND\r\n";
+            reply(client, out.str());
+            return;
+        }
         if (what != "snap") {
-            reply(client, "ERR usage: get snap | get config\r\n");
+            reply(client, "ERR usage: get snap | get sys | get config\r\n");
             return;
         }
         const std::vector<PointValue> values =

@@ -10,6 +10,7 @@
 #include <condition_variable>
 
 #include "alarm/AlarmService.h"
+#include "api/ApiServer.h"
 #include "bus/AcquisitionEngine.h"
 #include "console/ConsoleServer.h"
 #include "control/ControlLoop.h"
@@ -85,6 +86,7 @@ private:
     ControlLoop control_;
     AlarmService alarm_;
     ConsoleServer console_;
+    ApiServer api_;
     std::vector<std::unique_ptr<AcquisitionEngine>> engines_;
 
     std::thread control_thread_;

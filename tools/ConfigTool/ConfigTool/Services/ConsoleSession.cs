@@ -34,6 +34,7 @@ namespace ConfigTool.Services
         public event Action<IReadOnlyList<string>>? SnapReceived;
 
         public bool IsConnected => _connected;
+        public string ConnectedHost { get; private set; } = "";
         public bool IsTransferring => _transferring;
         public long SentCount => Interlocked.Read(ref _sentCount);
         public long LineCount => Interlocked.Read(ref _lineCount);
@@ -76,6 +77,7 @@ namespace ConfigTool.Services
             };
             _cts = new CancellationTokenSource();
             _connected = true;
+            ConnectedHost = host;
             ConnectedChanged?.Invoke(true);
             var token = _cts.Token;
             _ = Task.Run(() => ReadLoopAsync(client.GetStream(), token));

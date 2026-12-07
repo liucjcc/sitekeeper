@@ -205,6 +205,7 @@
     ]
   },
   "console": {},
+  "api": { "port": 9100, "max_clients": 2 },
   "linkage": [
     {
       "name": "voltage_high_fan",

@@ -73,9 +73,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="网关地址" Style="{StaticResource FieldLabel}"/>
-                    <ComboBox x:Name="HostCombo" Width="170" IsEditable="True" Text="192.168.1.157"/>
-                    <TextBlock Text="端口" Style="{StaticResource FieldLabel}" Margin="14,0,6,0"/>
-                    <TextBox x:Name="PortBox" Width="70" Text="9000" Style="{StaticResource FieldBox}"/>
+                    <ComboBox x:Name="HostCombo" Width="220" IsEditable="True" Text="192.168.1.157"/>
                     <Button x:Name="ConnectBtn" Content="连接" Width="76" Margin="16,0,0,0"
                             Style="{StaticResource PrimaryButton}" Click="Connect_Click"/>
                     <Button x:Name="DisconnectBtn" Content="断开" Width="76" Margin="8,0,0,0"
@@ -113,6 +111,7 @@
                     <ListBoxItem Content="实时数据"/>
                     <ListBoxItem Content="设备控制"/>
                     <ListBoxItem Content="配置维护"/>
+                    <ListBoxItem Content="API 接口"/>
                 </ListBox>
             </Border>
 
