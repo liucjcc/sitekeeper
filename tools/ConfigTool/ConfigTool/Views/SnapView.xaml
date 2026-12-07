@@ -1,0 +1,42 @@
+<UserControl x:Class="ConfigTool.Views.SnapView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Microsoft YaHei UI" FontSize="13">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="刷新间隔" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="IntervalCombo" Width="92" Height="32"
+                          VerticalContentAlignment="Center"
+                          SelectionChanged="IntervalCombo_SelectionChanged"/>
+                <Button x:Name="RefreshBtn" Content="立即刷新" Width="96" Margin="10,0,0,0"
+                        Style="{StaticResource SecondaryButton}" Click="Refresh_Click"/>
+                <TextBlock x:Name="SnapStatusText" Text="未连接" Margin="14,0,0,0"
+                           VerticalAlignment="Center" FontSize="12"
+                           Foreground="{StaticResource TextSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1"
+                CornerRadius="3" Margin="0,12,0,0">
+            <DataGrid x:Name="SnapGrid" AutoGenerateColumns="False" FontSize="12"
+                      BorderThickness="0">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="id" Binding="{Binding Id}" Width="50"/>
+                    <DataGridTextColumn Header="name" Binding="{Binding Name}" Width="180"/>
+                    <DataGridTextColumn Header="value" Binding="{Binding Value}" Width="110"/>
+                    <DataGridTextColumn Header="unit" Binding="{Binding Unit}" Width="60"/>
+                    <DataGridTextColumn Header="port" Binding="{Binding Port}" Width="90"/>
+                    <DataGridTextColumn Header="channel" Binding="{Binding Channel}" Width="110"/>
+                    <DataGridTextColumn Header="ts" Binding="{Binding Ts}" Width="110"/>
+                    <DataGridTextColumn Header="label" Binding="{Binding Label}" Width="*"/>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+    </Grid>
+</UserControl>

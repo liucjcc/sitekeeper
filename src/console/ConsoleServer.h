@@ -20,6 +20,9 @@
 //                       label（中文显示名）固定为最后一列；中文按 2 列宽，
 //                       等宽字体终端（如新宋体/SimSun）中列可直接对齐。
 //   ctl do=<0..7> <0|1> 控制 DO；先回 accepted，DI 确认后回 done
+//   get config          下载当前配置文件：先回 "OK config <n>\r\n"，紧跟 n 字节原文
+//   put config <n>      上传配置文件：命令后紧跟 n 字节原文；校验通过后
+//                       备份为 .bak 并原子替换，回 OK saved；失败回 ERR 原因
 //   help                命令列表
 // 数据源全部注入：快照值、编译点表、控制执行器由 AppManager 接线；
 // 命令在服务线程内顺序执行（ctl 会阻塞到 DI 确认超时，不影响采集）。
@@ -41,16 +44,18 @@ public:
 
     /**
      * @brief 绑定端口并启动服务线程（accept → 服务单客户端 → 继续 accept）。
-     * @param[in]  port     监听端口。
-     * @param[in]  tags     编译点表，生命周期须长于本对象。
-     * @param[in]  config   原始配置（取端口/通道/单位/label 等显示信息），
-     *                      生命周期须长于本对象。
-     * @param[in]  values   快照值提供者（通常包 SnapshotStore::all）。
-     * @param[in]  executor 控制执行器；为空时 ctl 命令返回不可用。
-     * @param[out] error    失败原因（端口被占用等）。
+     * @param[in]  port        监听端口。
+     * @param[in]  tags        编译点表，生命周期须长于本对象。
+     * @param[in]  config      原始配置（取端口/通道/单位/label 等显示信息），
+     *                         生命周期须长于本对象。
+     * @param[in]  config_path 配置文件路径（get/put config 读写，内部拷贝保存）。
+     * @param[in]  values      快照值提供者（通常包 SnapshotStore::all）。
+     * @param[in]  executor    控制执行器；为空时 ctl 命令返回不可用。
+     * @param[out] error       失败原因（端口被占用等）。
      * @return 成功返回 true。
      */
     bool start(int port, const CompiledTags& tags, const ModbusConfig& config,
+               const std::string& config_path,
                ValuesSource values, Executor executor, std::string& error);
 
     /**
@@ -78,12 +83,22 @@ private:
     void handle_line(const std::string& line, std::intptr_t client);
 
     /**
+     * @brief 处理 put config：从 buffer/连接读取 n 字节，校验后备份并替换配置文件。
+     * @param[in] line   完整的 "put config <n>" 命令行。
+     * @param[in] client 客户端 socket。
+     * @param[in,out] buffer 服务线程的行缓冲（可能已含部分或全部上传内容）。
+     */
+    void handle_put_config(const std::string& line, std::intptr_t client,
+                           std::string& buffer);
+
+    /**
      * @brief 发送全部字节（循环补齐部分发送）。
      */
     void reply(std::intptr_t client, const std::string& text);
 
     const CompiledTags* tags_ = nullptr;
     const ModbusConfig* config_ = nullptr;
+    std::string config_path_;
     ValuesSource values_;
     Executor executor_;
     std::thread thread_;

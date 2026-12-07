@@ -1,0 +1,240 @@
+{
+  "version": "1.0",
+  "byte_order_presets": {
+    "default": "ABCD",
+    "INT32": "ABCD",
+    "UINT32": "ABCD",
+    "FLOAT": "CDAB"
+  },
+  "ports": [
+    {
+      "port_label": "A",
+      "port_name": "/dev/ttyS0",
+      "port_settings": "115200,8,n,1",
+      "channels": [
+        {
+          "name": "RG4700",
+          "label": "RG4700",
+          "slave_id": 1,
+          "blocks": [
+            {
+              "start_addr": 7100,
+              "length": 40,
+              "description": "运行数据",
+              "registers": [
+                {
+                  "offset": 0,
+                  "type": "float",
+                  "decimals": 6,
+                  "name": "gps_latitude",
+                  "label": "纬度"
+                },
+                {
+                  "offset": 2,
+                  "type": "float",
+                  "decimals": 6,
+                  "name": "gps_longitude",
+                  "label": "经度"
+                },
+                {
+                  "offset": 6,
+                  "type": "float",
+                  "decimals": 1,
+                  "name": "ambient_press",
+                  "label": "大气压"
+                },
+                {
+                  "offset": 10,
+                  "type": "float",
+                  "decimals": 1,
+                  "name": "ambient_temp",
+                  "label": "环境温度"
+                },
+                {
+                  "offset": 26,
+                  "type": "float",
+                  "decimals": 1,
+                  "name": "ambient_humid",
+                  "label": "环境湿度"
+                },
+                {
+                  "offset": 18,
+                  "type": "float",
+                  "decimals": 1,
+                  "name": "filter_store_temp",
+                  "label": "储存温度"
+                }
+              ]
+            },
+            {
+              "start_addr": 7140,
+              "length": 40,
+              "description": "device_id等配置参数",
+              "registers": [
+                {
+                  "offset": 0,
+                  "type": "uint16",
+                  "name": "running_state",
+                  "label": "运行状态"
+                },
+                {
+                  "offset": 1,
+                  "type": "int16",
+                  "name": "work_state",
+                  "label": "气泵状态"
+                },
+                {
+                  "offset": 30,
+                  "type": "uint16",
+                  "name": "alarm_state",
+                  "label": "报警"
+                },
+                {
+                  "offset": 31,
+                  "type": "uint16",
+                  "name": "sys_state",
+                  "label": "系统状态"
+                },
+                {
+                  "offset": 32,
+                  "type": "uint32",
+                  "name": "sampling_start_timestamp",
+                  "label": "开始时间"
+                },
+                {
+                  "offset": 34,
+                  "type": "uint32",
+                  "name": "sampling_stop_timestamp",
+                  "label": "停止时间"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "port_label": "B",
+      "port_name": "127.0.0.1:1503",
+      "port_settings": "tcp",
+      "channels": [
+        {
+          "name": "th1",
+          "label": "温湿度传感器",
+          "slave_id": 1,
+          "blocks": [
+            {
+              "start_addr": 0,
+              "length": 2,
+              "description": "温湿度",
+              "registers": [
+                {
+                  "offset": 0,
+                  "name": "temperature",
+                  "label": "温度",
+                  "type": "int16",
+                  "decimals": 1,
+                  "unit": "℃",
+                  "limit": {
+                    "min_limit": -20.0,
+                    "max_limit": 80.0
+                  },
+                  "transform": {
+                    "type": "formula",
+                    "expression": "x*100000"
+                  }
+                },
+                {
+                  "offset": 1,
+                  "name": "humidity",
+                  "label": "湿度",
+                  "type": "uint16",
+                  "decimals": 1,
+                  "unit": "%RH",
+                  "limit": {
+                    "min_limit": 0.0,
+                    "max_limit": 100.0
+                  },
+                  "transform": {
+                    "type": "formula",
+                    "expression": "x*0.00001"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "di1",
+          "label": "门禁水浸检测",
+          "slave_id": 9,
+          "blocks": [
+            {
+              "start_addr": 0,
+              "length": 1,
+              "description": "数字量输入状态",
+              "registers": [
+                {
+                  "offset": 0, "name": "di_status", "label": "DI状态",
+                  "type": "uint16",
+                  "bits": [
+                    { "bit": 0, "name": "front_door", "label": "前门" },
+                    { "bit": 1, "name": "back_door", "label": "后门" },
+                    { "bit": 2, "name": "water_leak", "label": "水浸" },
+                    { "bit": 3, "name": "smoke", "label": "烟感" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "control": {
+    "model": "ZQWL-IO-CN1R4",
+    "port_label": "C",
+    "port_name": "/dev/ttyS1",
+    "port_settings": "9600,8,N,1",
+    "slave_id": 2,
+    "do_channels": [
+      { "do_no": 0, "name": "ac1", "label": "空调1" },
+      { "do_no": 1, "name": "ac2", "label": "空调2" },
+      { "do_no": 2, "name": "fan", "label": "排气扇" },
+      { "do_no": 3, "name": "light", "label": "照明" }
+    ]
+  },
+  "console": {},
+  "linkage": [
+    {
+      "name": "voltage_high_fan",
+      "label": "电压过高开新风机",
+      "enable": false,
+      "channel": "pdu1",
+      "reg": "voltage_a",
+      "level": "high",
+      "do_no": 2,
+      "restore": true
+    },
+    {
+      "name": "voltage_low_ac2",
+      "label": "电压过低开空调2不复位",
+      "enable": false,
+      "channel": "pdu1",
+      "reg": "voltage_a",
+      "level": "low",
+      "do_no": 1,
+      "restore": false
+    }
+  ],
+  "formulas": [
+    {
+      "name": "env_index",
+      "label": "环境指数",
+      "expression": "x1*0.6+x2*0.4",
+      "unit": "",
+      "decimals": 2,
+      "inputs": { "x1": "temperature", "x2": "humidity" }
+    }
+  ]
+}

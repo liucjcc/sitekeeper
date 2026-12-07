@@ -1,0 +1,26 @@
+<UserControl x:Class="ConfigTool.Views.ConfigView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Microsoft YaHei UI" FontSize="13">
+    <Grid>
+        <Border VerticalAlignment="Top" Style="{StaticResource CardBorder}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ConfigDownloadBtn" Content="下载配置" Width="96"
+                            Style="{StaticResource SecondaryButton}" Click="ConfigDownload_Click"/>
+                    <Button x:Name="ConfigEditBtn" Content="编辑配置" Width="96" Margin="8,0,0,0"
+                            Style="{StaticResource SecondaryButton}" Click="ConfigEdit_Click"/>
+                    <Button x:Name="ConfigValidateBtn" Content="验证配置" Width="96" Margin="8,0,0,0"
+                            Style="{StaticResource SecondaryButton}" Click="ConfigValidate_Click"/>
+                    <Button x:Name="ConfigUploadBtn" Content="上传配置" Width="96" Margin="8,0,0,0"
+                            Style="{StaticResource PrimaryButton}" Click="ConfigUpload_Click"/>
+                    <TextBlock x:Name="ConfigStatusText" Text="连接后可下载网关配置"
+                               Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                </StackPanel>
+                <TextBlock x:Name="ConfigPathText" Margin="0,10,0,0" FontSize="12"
+                           Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

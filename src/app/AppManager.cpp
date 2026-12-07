@@ -79,6 +79,7 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 
 	if (!config_.load_config(config_path, error)) return false;
 	if (!compile_tags(config_, compiled_, error)) return false;
+	config_path_ = config_path;
 
 	std::cout << "配置: " << config_path << "\n"
 		<< "端口: " << config_.ports().size()
@@ -159,7 +160,7 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 
 	if (config_.has_console()) {
 		std::string console_err;
-		if (!console_.start(config_.console().port, compiled_, config_,
+		if (!console_.start(config_.console().port, compiled_, config_, config_path_,
 			[this] { return snap_.all(); }, executor, console_err)) {
 			std::cout << "console 启动失败: " << console_err << "\n";
 		}

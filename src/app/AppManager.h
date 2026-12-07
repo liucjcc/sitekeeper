@@ -7,6 +7,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <condition_variable>
 
 #include "alarm/AlarmService.h"
 #include "bus/AcquisitionEngine.h"
@@ -79,6 +80,7 @@ private:
 
     ModbusConfig config_;
     CompiledTags compiled_;
+    std::string config_path_;               // console get/put config 用
     SnapshotStore snap_;
     ControlLoop control_;
     AlarmService alarm_;

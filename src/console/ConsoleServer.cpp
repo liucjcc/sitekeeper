@@ -1,7 +1,10 @@
 #include "console/ConsoleServer.h"
 
 #include <cerrno>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <utility>
@@ -158,6 +161,7 @@ ConsoleServer::~ConsoleServer() {
 }
 
 bool ConsoleServer::start(int port, const CompiledTags& tags, const ModbusConfig& config,
+                          const std::string& config_path,
                           ValuesSource values, Executor executor, std::string& error) {
     error.clear();
     if (running_) {
@@ -201,6 +205,7 @@ bool ConsoleServer::start(int port, const CompiledTags& tags, const ModbusConfig
 
     tags_ = &tags;
     config_ = &config;
+    config_path_ = config_path;
     values_ = std::move(values);
     executor_ = std::move(executor);
     listen_fd_ = static_cast<std::intptr_t>(fd);
@@ -275,6 +280,11 @@ void ConsoleServer::serve_client(std::intptr_t client) {
             buffer.erase(0, pos + 1);
             if (!line.empty() && line.back() == '\r') line.pop_back();
             if (line.empty()) continue;
+            if (line.compare(0, 11, "put config ") == 0) {
+                // 上传内容为原始字节，不能按行解析，这里先吃掉负载
+                handle_put_config(line, client, buffer);
+                continue;
+            }
             handle_line(line, client);
         }
         if (buffer.size() > 1024) {
@@ -294,6 +304,8 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
               "OK commands:\r\n"
               "  get snap            全部点位最新值\r\n"
               "  ctl do=<0..7> <0|1> 控制 DO（先回 accepted，DI 确认后回 done）\r\n"
+              "  get config          下载配置文件（OK config <n> 后紧跟 n 字节原文）\r\n"
+              "  put config <n>      上传配置文件（命令后紧跟 n 字节原文）\r\n"
               "  help                命令列表\r\n");
         return;
     }
@@ -301,8 +313,24 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
     if (command == "get") {
         std::string what;
         in >> what;
+        if (what == "config") {
+            if (config_path_.empty()) {
+                reply(client, "ERR 未配置配置文件路径\r\n");
+                return;
+            }
+            std::ifstream file(config_path_.c_str(), std::ios::binary);
+            if (!file.is_open()) {
+                reply(client, "ERR 无法读取配置文件: " + config_path_ + "\r\n");
+                return;
+            }
+            std::ostringstream content;
+            content << file.rdbuf();
+            const std::string body = content.str();
+            reply(client, "OK config " + std::to_string(body.size()) + "\r\n" + body);
+            return;
+        }
         if (what != "snap") {
-            reply(client, "ERR usage: get snap\r\n");
+            reply(client, "ERR usage: get snap | get config\r\n");
             return;
         }
         const std::vector<PointValue> values =
@@ -446,6 +474,113 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
     }
 
     reply(client, "ERR unknown command: " + command + "（help 查看命令）\r\n");
+}
+
+void ConsoleServer::handle_put_config(const std::string& line, std::intptr_t client,
+                                      std::string& buffer) {
+    const std::size_t kMaxConfigBytes = 1024 * 1024;
+
+    const std::string arg = line.size() > 11 ? line.substr(11) : std::string();
+    char* end = nullptr;
+    const unsigned long parsed = std::strtoul(arg.c_str(), &end, 10);
+    if (arg.empty() || end == nullptr || *end != '\0' || parsed == 0 ||
+        parsed > kMaxConfigBytes) {
+        reply(client, "ERR usage: put config <1..1048576>\r\n");
+        return;
+    }
+    if (config_path_.empty()) {
+        reply(client, "ERR 未配置配置文件路径\r\n");
+        return;
+    }
+    const std::size_t need = static_cast<std::size_t>(parsed);
+
+    std::string payload;
+    if (buffer.size() >= need) {
+        payload.assign(buffer, 0, need);
+        buffer.erase(0, need);
+    } else {
+        payload.swap(buffer);
+        buffer.clear();
+        const socket_t fd = static_cast<socket_t>(client);
+        char chunk[512];
+        int idle = 0;
+        while (payload.size() < need && !stop_) {
+            const int received = recv(fd, chunk, sizeof(chunk), 0);
+            if (received == 0) {
+                reply(client, "ERR 上传中断：连接已关闭\r\n");
+                return;
+            }
+            if (received < 0) {
+                if (recv_would_block()) {
+                    if (++idle > 10) {
+                        reply(client, "ERR 上传超时\r\n");
+                        return;
+                    }
+                    continue;
+                }
+                reply(client, "ERR 上传读取失败\r\n");
+                return;
+            }
+            idle = 0;
+            const std::size_t remaining = need - payload.size();
+            const std::size_t take = static_cast<std::size_t>(received) < remaining
+                                         ? static_cast<std::size_t>(received)
+                                         : remaining;
+            payload.append(chunk, take);
+            if (static_cast<std::size_t>(received) > take) {
+                buffer.append(chunk + take, static_cast<std::size_t>(received) - take);
+            }
+        }
+        if (stop_) return;
+    }
+
+    // 先落临时文件并完整校验（解析 + 点表编译），不通过则原配置保持不变
+    const std::string tmp_path = config_path_ + ".new";
+    {
+        std::ofstream out(tmp_path.c_str(), std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            reply(client, "ERR 无法写入临时配置文件\r\n");
+            return;
+        }
+        out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+        out.close();
+        if (!out) {
+            std::remove(tmp_path.c_str());
+            reply(client, "ERR 写入临时配置文件失败\r\n");
+            return;
+        }
+    }
+
+    ModbusConfig uploaded;
+    std::string error;
+    if (!uploaded.load_config(tmp_path, error)) {
+        std::remove(tmp_path.c_str());
+        reply(client, "ERR " + error + "\r\n");
+        return;
+    }
+    CompiledTags uploaded_tags;
+    if (!compile_tags(uploaded, uploaded_tags, error)) {
+        std::remove(tmp_path.c_str());
+        reply(client, "ERR " + error + "\r\n");
+        return;
+    }
+
+    // 备份旧配置（尽力而为），再替换
+    {
+        std::ifstream old_file(config_path_.c_str(), std::ios::binary);
+        if (old_file.is_open()) {
+            std::ofstream bak((config_path_ + ".bak").c_str(),
+                              std::ios::binary | std::ios::trunc);
+            if (bak.is_open()) bak << old_file.rdbuf();
+        }
+    }
+    std::remove(config_path_.c_str());
+    if (std::rename(tmp_path.c_str(), config_path_.c_str()) != 0) {
+        std::remove(tmp_path.c_str());
+        reply(client, "ERR 替换配置文件失败（旧文件已备份为 .bak）\r\n");
+        return;
+    }
+    reply(client, "OK saved " + std::to_string(need) + " bytes (restart to apply)\r\n");
 }
 
 void ConsoleServer::reply(std::intptr_t client, const std::string& text) {
