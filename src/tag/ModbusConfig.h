@@ -17,6 +17,8 @@
 //            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
 //   DO 通道  confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
 //   linkage  无（规则 enable(true) target(true) restore(true)）
+//   formulas 边缘计算公式：name / expression / inputs 必填，
+//            label / unit / decimals(2) 可选；inputs 把变量名映射到点位名
 //   console  port(9000)（根节存在即启用）
 //
 // 必填字段：
@@ -121,6 +123,21 @@ inline const std::string& display_name(const LinkageConfig& rule) {
     return rule.label.empty() ? rule.name : rule.label;
 }
 
+// 边缘计算：把多个点位的值按表达式合成一个新点位。
+// 点位名与点表一致：整寄存器为 reg.name，位点位为 "reg.name.bit.name"。
+struct FormulaConfig {
+    std::string name;                                        // 输出点位英文标识（必填，不可与现有点位重名）
+    std::string label;                                       // 中文显示名（可空）
+    std::string expression;                                  // 公式表达式（必填），如 "x1+x2"
+    std::string unit;                                        // 单位（显示用，可空）
+    int         decimals = 2;                                // 小数位（显示用）
+    std::vector<std::pair<std::string, std::string>> inputs; // (变量名, 点位名)，按配置顺序
+};
+
+inline const std::string& display_name(const FormulaConfig& formula) {
+    return formula.label.empty() ? formula.name : formula.label;
+}
+
 
 // 内置控制台（TCP 行服务器）：根节存在即启用，v1 单客户端、无密码。
 struct ConsoleConfig {
@@ -175,6 +192,11 @@ public:
     bool has_linkage() const { return !linkages_.empty(); }
 
     /**
+     * @brief 边缘计算公式列表。
+     */
+    const std::vector<FormulaConfig>& formulas() const { return formulas_; }
+
+    /**
      * @brief console 节配置（未配置时返回默认空对象）。
      */
     const ConsoleConfig& console() const { return console_; }
@@ -216,6 +238,7 @@ private:
     ControlConfig control_;
     bool has_control_ = false;
     std::vector<LinkageConfig> linkages_;
+    std::vector<FormulaConfig> formulas_;
     ConsoleConfig console_;
     bool has_console_ = false;
 };

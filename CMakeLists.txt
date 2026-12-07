@@ -1,6 +1,8 @@
 ﻿# 1. 基础要求：最低 CMake 版本和 C++ 版本
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.12)
 project(sitekeeper VERSION 1.0.0 LANGUAGES C CXX)
+
+include(CTest)
 
 # 2. 强制使用 C++11（不依赖编译器默认设置）
 set(CMAKE_CXX_STANDARD 11)
@@ -17,8 +19,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_SOURCE_DIR}/out/Release)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 find_package(Threads REQUIRED)
 
-# 5. 收集源码 (自动搜索 src/ 下所有的 .cpp 文件)
-file(GLOB_RECURSE SOURCES "src/*.cpp")
+# 5. 收集源码 (自动搜索 src/ 下所有的 .cpp 文件；CONFIGURE_DEPENDS 便于新增文件后自动重配置)
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 
 # 5.1 libmodbus：Windows 用内置源码编静态库；Linux 直接链接系统 libmodbus
 if(WIN32)
@@ -54,11 +56,20 @@ else()
     target_link_libraries(modbus INTERFACE ${LIBMODBUS_LIBRARY})
 endif()
 
+# 5.2 mathexpr：表达式求值（第三方源码编静态库）
+add_library(mathexpr STATIC
+    ${CMAKE_SOURCE_DIR}/third_party/mathexpr/mathexpr.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/mathexpr/math_expr.c)
+target_include_directories(mathexpr PUBLIC ${CMAKE_SOURCE_DIR}/third_party/mathexpr)
+if(MSVC)
+    target_compile_options(mathexpr PRIVATE /bigobj)
+endif()
+
 # 6. 生成主程序目标
 add_executable(${PROJECT_NAME} ${SOURCES})
 
-# 7. 链接多线程库与 libmodbus
-target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads modbus)
+# 7. 链接多线程库、libmodbus 与 mathexpr
+target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads modbus mathexpr)
 
 # 8. 头文件搜索路径：src 为根相对包含，third_party 放 header-only 库
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -75,4 +86,19 @@ add_executable(modbus_sim tools/modbus_sim.cpp)
 target_link_libraries(modbus_sim PRIVATE modbus)
 if(MSVC)
     target_compile_options(modbus_sim PRIVATE /utf-8)
+endif()
+
+# 11. 功能测试（ctest 运行），排除含 main 的入口文件
+if(BUILD_TESTING)
+    set(TEST_SOURCES ${SOURCES})
+    list(FILTER TEST_SOURCES EXCLUDE REGEX "/sitekeeper\\.cpp$")
+    add_executable(sitekeeper_tests tests/sitekeeper_tests.cpp ${TEST_SOURCES})
+    target_link_libraries(sitekeeper_tests PRIVATE Threads::Threads modbus mathexpr)
+    target_include_directories(sitekeeper_tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/third_party)
+    if(MSVC)
+        target_compile_options(sitekeeper_tests PRIVATE /utf-8)
+    endif()
+    add_test(NAME sitekeeper_tests COMMAND sitekeeper_tests)
 endif()

@@ -361,9 +361,37 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
             rows.push_back(std::move(row));
         }
 
+        for (const auto& def : tags_->computed) {
+            if (def.id >= values.size()) break;
+            const FormulaConfig& formula = *def.formula;
+            const PointValue& value = values[def.id];
+            Row row;
+            row.id = std::to_string(def.id);
+            row.name = formula.name;
+            row.unit = formula.unit.empty() ? "-" : formula.unit;
+            row.port = "-";
+            row.channel = "computed";
+            row.label = display_name(formula);
+            std::ostringstream text;
+            text << value.value;
+            row.value = text.str();
+            text.str("");
+            text.clear();
+            text << value.ts_ms;
+            row.ts = text.str();
+            widen(id_width, row.id);
+            widen(name_width, row.name);
+            widen(value_width, row.value);
+            widen(unit_width, row.unit);
+            widen(port_width, row.port);
+            widen(channel_width, row.channel);
+            widen(ts_width, row.ts);
+            rows.push_back(std::move(row));
+        }
+
         // 列对齐输出：tagid/value/ts 右对齐，其余左对齐；中文 label 固定最后一列。
         std::ostringstream out;
-        out << "OK snap count=" << tags.size() << "\r\n";
+        out << "OK snap count=" << rows.size() << "\r\n";
         for (const Row& row : rows) {
             out << "  " << pad_left(row.id, id_width)
                 << " " << pad_right(row.name, name_width)

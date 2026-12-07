@@ -115,13 +115,13 @@
     },
     {
       "port_label": "B",
-      "enable": false,
       "port_name": "127.0.0.1:1503",
       "port_settings": "tcp",
       "channels": [
         {
           "name": "th1",
           "label": "温湿度传感器",
+          "slave_id": 1,
           "blocks": [
             {
               "start_addr": 0,
@@ -129,16 +129,36 @@
               "description": "温湿度",
               "registers": [
                 {
-                  "offset": 0, "name": "temperature", "label": "温度",
-                  "type": "int16", "decimals": 1, "unit": "℃",
-                  "limit": { "min_limit": -20.0, "max_limit": 80.0 },
-                  "transform": { "type": "formula", "expression": "raw*0.1" }
+                  "offset": 0,
+                  "name": "temperature",
+                  "label": "温度",
+                  "type": "int16",
+                  "decimals": 1,
+                  "unit": "℃",
+                  "limit": {
+                    "min_limit": -20.0,
+                    "max_limit": 80.0
+                  },
+                  "transform": {
+                    "type": "formula",
+                    "expression": "x*100000"
+                  }
                 },
                 {
-                  "offset": 1, "name": "humidity", "label": "湿度",
-                  "type": "uint16", "decimals": 1, "unit": "%RH",
-                  "limit": { "min_limit": 0.0, "max_limit": 100.0 },
-                  "transform": { "type": "formula", "expression": "raw*0.1" }
+                  "offset": 1,
+                  "name": "humidity",
+                  "label": "湿度",
+                  "type": "uint16",
+                  "decimals": 1,
+                  "unit": "%RH",
+                  "limit": {
+                    "min_limit": 0.0,
+                    "max_limit": 100.0
+                  },
+                  "transform": {
+                    "type": "formula",
+                    "expression": "x*0.00001"
+                  }
                 }
               ]
             }
@@ -205,6 +225,16 @@
       "level": "low",
       "do_no": 1,
       "restore": false
+    }
+  ],
+  "formulas": [
+    {
+      "name": "env_index",
+      "label": "环境指数",
+      "expression": "x1*0.6+x2*0.4",
+      "unit": "",
+      "decimals": 2,
+      "inputs": { "x1": "temperature", "x2": "humidity" }
     }
   ]
 }

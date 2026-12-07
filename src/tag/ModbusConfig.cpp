@@ -360,6 +360,44 @@ bool parse_linkage(const json& jl, std::vector<LinkageConfig>& out, std::string&
     return true;
 }
 
+bool parse_formulas(const json& jf, std::vector<FormulaConfig>& out, std::string& error) {
+    if (!jf.is_array()) {
+        error = "formulas 必须是数组";
+        return false;
+    }
+    int idx = 0;
+    for (const auto& jr : jf) {
+        const std::string where = "formulas[" + std::to_string(idx) + "]";
+        if (!jr.is_object()) {
+            error = where + ": 公式必须是对象";
+            return false;
+        }
+        FormulaConfig formula;
+        formula.name = jr.value("name", std::string());
+        formula.label = jr.value("label", std::string());
+        formula.expression = jr.value("expression", std::string());
+        formula.unit = jr.value("unit", std::string());
+        formula.decimals = jr.value("decimals", 2);
+        if (jr.contains("inputs")) {
+            const auto& ji = jr["inputs"];
+            if (!ji.is_object()) {
+                error = where + ": inputs 必须是对象";
+                return false;
+            }
+            for (auto it = ji.begin(); it != ji.end(); ++it) {
+                if (!it.value().is_string()) {
+                    error = where + ": inputs['" + it.key() + "'] 必须是点位名字符串";
+                    return false;
+                }
+                formula.inputs.emplace_back(it.key(), it.value().get<std::string>());
+            }
+        }
+        out.push_back(formula);
+        ++idx;
+    }
+    return true;
+}
+
 }
 
 bool ModbusConfig::load_config(const std::string& filepath, std::string& error) {
@@ -369,6 +407,7 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
     control_ = ControlConfig();
     has_control_ = false;
     linkages_.clear();
+    formulas_.clear();
     console_ = ConsoleConfig();
     has_console_ = false;
 
@@ -425,6 +464,10 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
 
         if (root.contains("linkage")) {
             if (!parse_linkage(root["linkage"], linkages_, error)) return false;
+        }
+
+        if (root.contains("formulas")) {
+            if (!parse_formulas(root["formulas"], formulas_, error)) return false;
         }
 
         if (root.contains("console")) {
@@ -666,6 +709,43 @@ bool ModbusConfig::validate(std::string& error) const {
         if (!linkage_do_nos.insert(rule.do_no).second) {
             std::cerr << "警告: " << rwhere << ": DO" << rule.do_no
                       << " 被多条联动规则使用，动作会相互覆盖\n";
+        }
+    }
+
+    std::set<std::string> formula_names;
+    for (std::size_t i = 0; i < formulas_.size(); ++i) {
+        const FormulaConfig& formula = formulas_[i];
+        const std::string fwhere = "formulas[" + std::to_string(i) + "]";
+        if (formula.name.empty()) {
+            error = fwhere + ": name 不能为空";
+            return false;
+        }
+        if (!formula_names.insert(formula.name).second) {
+            error = "公式 name 重复: " + formula.name;
+            return false;
+        }
+        if (formula.expression.empty()) {
+            error = fwhere + ": expression 不能为空";
+            return false;
+        }
+        if (formula.inputs.empty()) {
+            error = fwhere + ": inputs 不能为空";
+            return false;
+        }
+        std::set<std::string> vars;
+        for (const auto& input : formula.inputs) {
+            if (input.first.empty()) {
+                error = fwhere + ": inputs 变量名不能为空";
+                return false;
+            }
+            if (!vars.insert(input.first).second) {
+                error = fwhere + ": inputs 变量重复: " + input.first;
+                return false;
+            }
+            if (input.second.empty()) {
+                error = fwhere + ": inputs['" + input.first + "'] 点位名不能为空";
+                return false;
+            }
         }
     }
 

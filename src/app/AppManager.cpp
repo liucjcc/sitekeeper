@@ -5,6 +5,8 @@
 #include <iostream>
 #include <sstream>
 
+#include "snap/ComputedEvaluator.h"
+
 namespace {
 
 	const char* transform_name(TransformType type) {
@@ -80,7 +82,8 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 
 	std::cout << "配置: " << config_path << "\n"
 		<< "端口: " << config_.ports().size()
-		<< "  点位: " << compiled_.table.tags.size() << "\n";
+		<< "  点位: " << compiled_.table.tags.size()
+		<< "  计算点: " << compiled_.computed.size() << "\n";
 	print_compiled_tags();
 
 	for (const auto& port : config_.ports()) {
@@ -95,6 +98,7 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 			port, compiled_,
 			[this](const AcquisitionFrame& frame) {
 				snap_.apply(frame);
+				evaluate_computed(compiled_, snap_);
 			},
 			err);
 		if (!ok) {
@@ -186,6 +190,7 @@ void AppManager::control_thread(int interval_ms) {
 		}
 		lock.unlock();
 		control_.poll_di();
+		control_.poll_do();
 		lock.lock();
 	}
 }
@@ -242,6 +247,22 @@ void AppManager::print_compiled_tags() const {
 			std::cout << "\n";
 		}
 	}
+	if (!compiled_.computed.empty()) {
+		std::cout << "  计算点: " << compiled_.computed.size() << " 个\n";
+		for (const auto& def : compiled_.computed) {
+			const FormulaConfig& formula = *def.formula;
+			std::cout << "    tag " << def.id << " " << display_name(formula)
+				<< " <" << formula.expression << ">";
+			if (formula.decimals != 0) std::cout << " dec=" << formula.decimals;
+			if (!formula.unit.empty()) std::cout << " unit=" << formula.unit;
+			std::cout << " inputs:";
+			for (std::size_t i = 0; i < formula.inputs.size(); ++i) {
+				std::cout << " " << formula.inputs[i].first << "=tag" << def.input_ids[i]
+					<< "(" << formula.inputs[i].second << ")";
+			}
+			std::cout << "\n";
+		}
+	}
 }
 
 void AppManager::print_snapshot() {
@@ -281,6 +302,22 @@ void AppManager::print_snapshot() {
 			<< " " << std::right << std::setw(7) << tag.reg_addr
 			<< " " << std::left << std::setw(24) << tag_name(tag)
 			<< " " << tag_display_name(tag) << "\n";
+	}
+	for (const auto& def : compiled_.computed) {
+		if (def.id >= values.size()) break;
+		const FormulaConfig& formula = *def.formula;
+		const PointValue& point = values[def.id];
+		std::cout << std::right
+			<< "  " << std::setw(4) << def.id
+			<< " " << std::setw(14) << point.value
+			<< " " << std::setw(14) << point.raw
+			<< " " << std::left << std::setw(10) << quality_name(point.quality)
+			<< " " << std::setw(12) << "-"
+			<< " " << std::right << std::setw(9) << "-"
+			<< " " << std::left << std::setw(16) << "computed"
+			<< " " << std::right << std::setw(7) << "-"
+			<< " " << std::left << std::setw(24) << formula.name
+			<< " " << display_name(formula) << "\n";
 	}
 
 	std::cout.flags(old_flags);

@@ -8,10 +8,23 @@
 #include "tag/ModbusConfig.h"
 #include "tag/TagDef.h"
 
-// 配置编译结果：全局点表 + 按通道（channel id）索引的点位 id
+// 边缘计算点位：id 接在采集点位之后（= 快照数组下标），输入点位已解析成 id
+struct ComputedTagDef {
+    uint32_t             id = 0;
+    const FormulaConfig* formula = nullptr;
+    std::vector<uint32_t> input_ids;   // 与 formula->inputs 同序
+};
+
+// 配置编译结果：全局点表 + 按通道（channel id）索引的点位 id + 计算点位
 struct CompiledTags {
     TagTable table;
     std::map<int, std::vector<uint32_t>> by_channel;
+    std::vector<ComputedTagDef> computed;   // id 顺延在 table.tags 之后
+
+    /**
+     * @brief 采集点位 + 计算点位的总数（快照数组长度）。
+     */
+    std::size_t total_points() const { return table.tags.size() + computed.size(); }
 };
 
 /**
@@ -19,10 +32,12 @@ struct CompiledTags {
  *
  * 无 bits 的寄存器生成一条整寄存器 TagDef；bits 非空则每个位一条。
  * tag.id 按编译顺序连续分配，作为 PointValue 数组下标。
+ * 随后解析 formulas：输入点位名按 "reg.name" 或 "reg.name.bit.name" 查表，
+ * 计算点位 id 顺延在采集点位之后。
  *
  * @param[in]  cfg   已解析并完成继承的配置。
- * @param[out] out   编译结果（点表 + by_channel 索引）。
- * @param[out] error 失败原因；全表无点位时报错。
+ * @param[out] out   编译结果（点表 + by_channel 索引 + 计算点位）。
+ * @param[out] error 失败原因；全表无点位、输入点位不存在或输出重名时报错。
  * @return 成功返回 true。
  */
 bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error);

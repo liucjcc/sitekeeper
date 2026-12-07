@@ -170,6 +170,23 @@ void ControlLoop::poll_di() {
     }
 }
 
+void ControlLoop::poll_do() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!running_) return;
+
+    uint8_t bits[kIoCount] = {0};
+    const int64_t ts = now_ms();
+    if (!read_do_block(bits)) {
+        mark_do_timeout();
+        return;
+    }
+    for (int i = 0; i < kIoCount; ++i) {
+        do_cache_[i].value = bits[i] != 0;
+        do_cache_[i].quality = Quality::Good;
+        do_cache_[i].ts_ms = ts;
+    }
+}
+
 ControlIoValue ControlLoop::di(uint8_t di_no) const {
     std::lock_guard<std::mutex> lock(mutex_);
     if (di_no >= kIoCount) return ControlIoValue();
@@ -217,6 +234,16 @@ bool ControlLoop::read_di_block(uint8_t* bits) {
     return client_.read_discrete_inputs(config_.di_start_addr, 8, bits);
 }
 
+bool ControlLoop::read_do_block(uint8_t* bits) {
+    if (!client_.set_slave_id(config_.slave_id)) return false;
+    if (config_.model == "ZQWL-IO-CN1R4") {
+        // 4 路模块单帧最多读 4 点，bits[4..7] 保持 0
+        return client_.read_coils(config_.do_start_addr, 4, bits);
+    }
+    // default：8 路设备；设备侧路数由型号分支决定，与逻辑 kIoCount 无关
+    return client_.read_coils(config_.do_start_addr, 8, bits);
+}
+
 bool ControlLoop::write_do(uint8_t do_no, bool value) {
     if (!client_.set_slave_id(config_.slave_id)) return false;
     if (config_.model == "ZQWL-IO-CN1R4") {
@@ -232,6 +259,12 @@ bool ControlLoop::write_do(uint8_t do_no, bool value) {
 
 void ControlLoop::mark_di_timeout() {
     for (auto& v : di_cache_) {
+        if (v.quality != Quality::Bad) v.quality = Quality::Timeout;
+    }
+}
+
+void ControlLoop::mark_do_timeout() {
+    for (auto& v : do_cache_) {
         if (v.quality != Quality::Bad) v.quality = Quality::Timeout;
     }
 }

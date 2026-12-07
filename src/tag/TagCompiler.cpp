@@ -1,5 +1,23 @@
 #include "tag/TagCompiler.h"
 
+namespace {
+
+// 与 console / 快照显示一致的点位全名：整寄存器 reg.name；位点位 reg.name.bit.name
+std::string tag_full_name(const TagDef& tag) {
+    const RegisterConfig& reg = *tag.reg;
+    if (tag.bit_index >= 0) {
+        for (const auto& bit : reg.bits) {
+            if (bit.bit == tag.bit_index && !bit.name.empty()) {
+                return reg.name + "." + bit.name;
+            }
+        }
+        return reg.name + "#" + std::to_string(static_cast<int>(tag.bit_index));
+    }
+    return reg.name;
+}
+
+} // namespace
+
 bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error) {
     error.clear();
     out = CompiledTags();
@@ -38,6 +56,31 @@ bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error
     if (out.table.tags.empty()) {
         error = "配置中没有任何点位";
         return false;
+    }
+
+    std::map<std::string, uint32_t> name_to_id;
+    for (const auto& tag : out.table.tags) {
+        name_to_id.emplace(tag_full_name(tag), tag.id);
+    }
+
+    for (const auto& formula : cfg.formulas()) {
+        if (name_to_id.count(formula.name) != 0) {
+            error = "公式 " + formula.name + " 与现有点位重名";
+            return false;
+        }
+        ComputedTagDef def;
+        def.formula = &formula;
+        def.id = static_cast<uint32_t>(out.total_points());
+        def.input_ids.reserve(formula.inputs.size());
+        for (const auto& input : formula.inputs) {
+            const auto it = name_to_id.find(input.second);
+            if (it == name_to_id.end()) {
+                error = "公式 " + formula.name + " 的输入点位不存在: " + input.second;
+                return false;
+            }
+            def.input_ids.push_back(it->second);
+        }
+        out.computed.push_back(def);
     }
     return true;
 }
