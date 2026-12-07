@@ -17,11 +17,17 @@ namespace ConfigTool
         private static readonly Brush LogOkBrush = FrozenBrush("#4ADE80");
         private static readonly Brush LogErrorBrush = FrozenBrush("#F87171");
         private static readonly Brush LogInfoBrush = FrozenBrush("#94A3B8");
+        private static readonly int[] Intervals = { 100, 200, 500 };
 
         private TcpClient? _client;
         private StreamWriter? _writer;
         private CancellationTokenSource? _cts;
-        private bool _connected;
+        private CancellationTokenSource? _autoCts;
+        private volatile bool _connected;
+        private volatile bool _auto;
+        private long _sentCount;
+        private long _lineCount;
+        private long _errCount;
 
         public MainWindow()
         {
@@ -63,7 +69,11 @@ namespace ConfigTool
                 };
                 _cts = new CancellationTokenSource();
                 _connected = true;
+                Interlocked.Exchange(ref _sentCount, 0);
+                Interlocked.Exchange(ref _lineCount, 0);
+                Interlocked.Exchange(ref _errCount, 0);
                 SetConnected(true);
+                UpdateStats();
                 Log($"已连接 {host}:{port}");
                 var token = _cts.Token;
                 _ = Task.Run(() => ReadLoopAsync(client.GetStream(), token));
@@ -84,15 +94,29 @@ namespace ConfigTool
 
         private async Task ReadLoopAsync(NetworkStream stream, CancellationToken token)
         {
-            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var buffer = new byte[4096];
+            var pending = new List<byte>();
             try
             {
                 while (true)
                 {
-                    string? line = await reader.ReadLineAsync(token);
-                    if (line == null) break;
-                    Log($"<< {line}");
+                    int received = await stream.ReadAsync(buffer, 0, buffer.Length, token);
+                    if (received == 0) break;
+                    for (int i = 0; i < received; ++i)
+                    {
+                        byte b = buffer[i];
+                        if (b == (byte)'\n')
+                        {
+                            HandleReplyLine(pending);
+                            pending.Clear();
+                        }
+                        else
+                        {
+                            pending.Add(b);
+                        }
+                    }
                 }
+                if (pending.Count > 0) HandleReplyLine(pending);
             }
             catch (OperationCanceledException)
             {
@@ -107,6 +131,17 @@ namespace ConfigTool
             }
         }
 
+        private void HandleReplyLine(List<byte> raw)
+        {
+            int length = raw.Count;
+            if (length > 0 && raw[length - 1] == (byte)'\r') --length;
+            string line = Encoding.UTF8.GetString(raw.ToArray(), 0, length);
+            Interlocked.Increment(ref _lineCount);
+            bool isError = line.StartsWith("ERR");
+            if (isError) Interlocked.Increment(ref _errCount);
+            if (!_auto || isError) Log($"<< {line}  [{length}字节]");
+        }
+
         private void Disconnect_Click(object sender, RoutedEventArgs e)
         {
             if (!_connected) return;
@@ -115,8 +150,14 @@ namespace ConfigTool
 
         private void HandleConnectionLost(string reason)
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                _ = Dispatcher.InvokeAsync(() => HandleConnectionLost(reason));
+                return;
+            }
             if (!_connected) return;
             _connected = false;
+            StopAutoTest();
             _cts?.Cancel();
             try { _client?.Close(); } catch { }
             _cts?.Dispose();
@@ -191,6 +232,7 @@ namespace ConfigTool
             SnapBtn.IsEnabled = connected;
             CtlBtn.IsEnabled = connected;
             SendBtn.IsEnabled = connected;
+            AutoTestBtn.IsEnabled = connected;
             HostBox.IsEnabled = !connected;
             PortBox.IsEnabled = !connected;
             DoCombo.IsEnabled = connected;
@@ -228,15 +270,87 @@ namespace ConfigTool
             InputBox.Clear();
         }
 
-        private void Clear_Click(object sender, RoutedEventArgs e) => LogBox.Document.Blocks.Clear();
-
         private void InputBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             InputHint.Visibility = InputBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        private void AutoTest_Click(object sender, RoutedEventArgs e)
+        {
+            if (_auto) StopAutoTest();
+            else StartAutoTest();
+        }
+
+        private void StartAutoTest()
+        {
+            if (!_connected || _auto) return;
+            _autoCts = new CancellationTokenSource();
+            _auto = true;
+            Interlocked.Exchange(ref _sentCount, 0);
+            Interlocked.Exchange(ref _lineCount, 0);
+            Interlocked.Exchange(ref _errCount, 0);
+            UpdateStats();
+            AutoTestBtn.Content = "停止自动测试";
+            Log("自动测试已启动：ctl do=0..3 / get snap，间隔 100/200/500ms 随机");
+            var token = _autoCts.Token;
+            _ = Task.Run(() => AutoTestLoopAsync(token));
+        }
+
+        private void StopAutoTest()
+        {
+            if (!_auto) return;
+            _auto = false;
+            _autoCts?.Cancel();
+            _autoCts = null;
+            AutoTestBtn.Content = "开始自动测试";
+            Log("自动测试已停止");
+        }
+
+        private async Task AutoTestLoopAsync(CancellationToken token)
+        {
+            var random = new Random();
+            while (!token.IsCancellationRequested && _connected)
+            {
+                string command = random.Next(2) == 0
+                    ? $"ctl do={random.Next(4)} {random.Next(2)}"
+                    : "get snap";
+                Send(command);
+                if (!_connected) break;
+                long sent = Interlocked.Increment(ref _sentCount);
+                UpdateStats();
+                if (sent % 100 == 0)
+                {
+                    Log($"统计：发送 {sent}，接收 {Interlocked.Read(ref _lineCount)} 行，"
+                        + $"ERR {Interlocked.Read(ref _errCount)}");
+                }
+                try
+                {
+                    await Task.Delay(Intervals[random.Next(Intervals.Length)], token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        }
+
+        private void UpdateStats()
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                _ = Dispatcher.InvokeAsync(UpdateStats);
+                return;
+            }
+            StatsText.Text =
+                $"发送 {Interlocked.Read(ref _sentCount)} · 接收 {Interlocked.Read(ref _lineCount)} 行"
+                + $" · ERR {Interlocked.Read(ref _errCount)}";
+        }
+
+        private void Clear_Click(object sender, RoutedEventArgs e) => LogBox.Document.Blocks.Clear();
+
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            _autoCts?.Cancel();
             if (!_connected) return;
             _connected = false;
             _cts?.Cancel();

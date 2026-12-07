@@ -1,6 +1,7 @@
 #include "app/AppManager.h"
 
 #include <chrono>
+#include <iomanip>
 #include <iostream>
 #include <sstream>
 
@@ -26,6 +27,35 @@ namespace {
 			return display_name(reg) + "#" + std::to_string(static_cast<int>(tag.bit_index));
 		}
 		return display_name(reg);
+	}
+
+	std::string tag_name(const TagDef& tag) {
+		const RegisterConfig& reg = *tag.reg;
+		if (tag.bit_index >= 0) {
+			for (const auto& bit : reg.bits) {
+				if (bit.bit == tag.bit_index && !bit.name.empty()) {
+					return reg.name + "." + bit.name;
+				}
+			}
+			return reg.name + "#" + std::to_string(static_cast<int>(tag.bit_index));
+		}
+		return reg.name;
+	}
+
+	std::string port_text(const ModbusConfig& cfg, const TagDef& tag) {
+		const PortConfig* port = find_port(cfg, tag);
+		if (!port) return "-";
+		return port->port_label.empty() ? port->port_name : port->port_label;
+	}
+
+	std::string channel_text(const ModbusConfig& cfg, const TagDef& tag) {
+		const ChannelConfig* ch = cfg.find_channel(tag.channel_id);
+		return ch ? ch->name : "-";
+	}
+
+	std::string slave_id_text(const ModbusConfig& cfg, const TagDef& tag) {
+		const ChannelConfig* ch = cfg.find_channel(tag.channel_id);
+		return ch ? std::to_string(ch->slave_id) : "-";
 	}
 
 	void print_control_masks(const ControlLoop& control) {
@@ -220,16 +250,41 @@ void AppManager::print_snapshot() {
 		std::cout << "== 快照: 暂无数据 ==\n";
 		return;
 	}
+
+	const std::ios::fmtflags old_flags = std::cout.flags();
+	const std::streamsize old_precision = std::cout.precision();
+
 	std::cout << "== 快照 seq=" << snap_.seq()
 		<< " ts=" << snap_.ts_ms() << " ==\n";
+	std::cout << std::right
+		<< "  " << std::setw(4) << "id"
+		<< " " << std::setw(14) << "value"
+		<< " " << std::setw(14) << "raw"
+		<< " " << std::left << std::setw(10) << "quality"
+		<< " " << std::setw(12) << "port_label"
+		<< " " << std::right << std::setw(9) << "slave_id"
+		<< " " << std::left << std::setw(16) << "channel_name"
+		<< " " << std::right << std::setw(7) << "address"
+		<< " " << std::left << std::setw(24) << "name"
+		<< " label\n";
+	std::cout << std::fixed << std::setprecision(5);
 	for (const auto& tag : compiled_.table.tags) {
-		const PointValue& value = values[tag.id];
-		std::cout << "  " << display_name(*tag.reg);
-		if (tag.bit_index >= 0) std::cout << "#" << static_cast<int>(tag.bit_index);
-		std::cout << " = " << value.value
-			<< " (raw " << value.raw << ", "
-			<< quality_name(value.quality) << ")\n";
+		const PointValue& point = values[tag.id];
+		std::cout << std::right
+			<< "  " << std::setw(4) << tag.id
+			<< " " << std::setw(14) << point.value
+			<< " " << std::setw(14) << point.raw
+			<< " " << std::left << std::setw(10) << quality_name(point.quality)
+			<< " " << std::setw(12) << port_text(config_, tag)
+			<< " " << std::right << std::setw(9) << slave_id_text(config_, tag)
+			<< " " << std::left << std::setw(16) << channel_text(config_, tag)
+			<< " " << std::right << std::setw(7) << tag.reg_addr
+			<< " " << std::left << std::setw(24) << tag_name(tag)
+			<< " " << tag_display_name(tag) << "\n";
 	}
+
+	std::cout.flags(old_flags);
+	std::cout.precision(old_precision);
 }
 
 void AppManager::print_control() {

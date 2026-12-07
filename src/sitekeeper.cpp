@@ -2,6 +2,7 @@
 //
 
 #include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -18,6 +19,12 @@
 #endif
 
 namespace {
+
+volatile std::sig_atomic_t g_stop = 0;
+
+void on_exit_signal(int) {
+    g_stop = 1;
+}
 
 bool file_readable(const std::string& path) {
     std::ifstream in(path.c_str());
@@ -73,7 +80,7 @@ std::string resolve_config_path(const std::string& requested) {
 
 } // namespace
 
-// 用法: sitekeeper [配置文件] [运行秒数] [do_no] [0|1]
+// 用法: sitekeeper [配置文件] [do_no] [0|1]
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -85,7 +92,11 @@ int main(int argc, char** argv) {
                   << "（已尝试当前目录及可执行文件上级目录）\n";
         return 1;
     }
-    const int seconds = argc > 2 ? std::atoi(argv[2]) : 120;
+
+    std::signal(SIGINT, on_exit_signal);
+#ifdef SIGTERM
+    std::signal(SIGTERM, on_exit_signal);
+#endif
 
     AppManager app;
     std::string error;
@@ -94,11 +105,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (argc >= 5) {
+    if (argc >= 4) {
         ControlRequest request;
         request.cmd_id = 1;
-        request.do_no = static_cast<uint8_t>(std::atoi(argv[3]));
-        request.target = std::atoi(argv[4]) != 0;
+        request.do_no = static_cast<uint8_t>(std::atoi(argv[2]));
+        request.target = std::atoi(argv[3]) != 0;
         const ControlResult result = app.control().execute(request);
         std::cout << "控制 DO" << static_cast<int>(request.do_no)
                   << " -> " << (request.target ? 1 : 0)
@@ -107,8 +118,10 @@ int main(int argc, char** argv) {
                   << " err=" << static_cast<int>(result.err_code) << "\n";
     }
 
-    for (int elapsed = 0; elapsed < seconds; ++elapsed) {
+    std::cout << "运行中，Ctrl+C 退出\n";
+    while (!g_stop) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
+        if (g_stop) break;
         app.print_snapshot();
         app.print_control();
     }
