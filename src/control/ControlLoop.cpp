@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <iostream>
 #include <thread>
 
 namespace {
@@ -101,8 +102,7 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
         return result;
     }
 
-    if (!client_.set_slave_id(config_.slave_id) ||
-        !client_.write_coil(config_.do_start_addr + channel->do_no, request.target)) {
+    if (!write_do(channel->do_no, request.target)) {
         result.err_code = ControlError::DoWriteFailed;
         return result;
     }
@@ -208,8 +208,26 @@ const DOChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
 }
 
 bool ControlLoop::read_di_block(uint8_t* bits) {
-    return client_.set_slave_id(config_.slave_id) &&
-           client_.read_discrete_inputs(config_.di_start_addr, kIoCount, bits);
+    if (!client_.set_slave_id(config_.slave_id)) return false;
+    if (config_.model == "ZQWL-IO-CN1R4") {
+        // 4 路模块单帧最多读 4 点，bits[4..7] 保持 0
+        return client_.read_discrete_inputs(config_.di_start_addr, 4, bits);
+    }
+    // default：8 路设备；设备侧路数由型号分支决定，与逻辑 kIoCount 无关
+    return client_.read_discrete_inputs(config_.di_start_addr, 8, bits);
+}
+
+bool ControlLoop::write_do(uint8_t do_no, bool value) {
+    if (!client_.set_slave_id(config_.slave_id)) return false;
+    if (config_.model == "ZQWL-IO-CN1R4") {
+        if (do_no > 3) {
+            std::cerr << "[control] ZQWL-IO-CN1R4 只有 DO0~3，do_no="
+                      << static_cast<int>(do_no) << " 操作失败\n";
+            return false;
+        }
+        return client_.write_coil(config_.do_start_addr + do_no, value);
+    }
+    return client_.write_coil(config_.do_start_addr + do_no, value);
 }
 
 void ControlLoop::mark_di_timeout() {

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-// 控制部分的静态配置：控制专用串口 + 一个 8DO/8DI 从站。
+// 控制部分的静态配置：控制专用串口 + DO/DI 从站（默认 8 路，model 选择型号）。
 // 与采集配置（ModbusConfig）互不依赖。
 
 struct DOChannelConfig {
@@ -23,6 +23,7 @@ struct DIChannelConfig {
 };
 
 struct ControlConfig {
+    std::string model;                          // 模块型号；空 = 默认 8 路，ZQWL-IO-CN1R4 = 4 路
     std::string port_label;
     std::string port_name;
     std::string port_settings;

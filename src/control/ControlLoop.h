@@ -10,7 +10,7 @@
 #include "control/ControlConfig.h"
 #include "control/ControlTypes.h"
 
-// 控制回路：专用串口上的 8 路 DO / 8 路 DI 模块。
+// 控制回路：专用串口上的 DO / DI 继电器模块（逻辑 8 路视图，按 model 分支设备读写）。
 // 不持有线程：execute() 同步完成"写 DO + 等 DI 反馈"，
 // poll_di() 由外部调度按 di_poll_interval_ms 周期调用，用于平时刷新 DI 缓存。
 class ControlLoop
@@ -61,7 +61,7 @@ public:
     ControlResult execute(const ControlRequest& request);
 
     /**
-     * @brief 轮询一次 DI 并刷新缓存（功能码 02，整块 8 路）。
+     * @brief 轮询一次 DI 并刷新缓存（功能码 02，设备侧默认 8 路）。
      */
     void poll_di();
 
@@ -105,11 +105,19 @@ private:
     bool open_client(std::string& error);
 
     /**
-     * @brief 一次读取 8 路离散输入（功能码 02）。
-     * @param[out] bits 8 字节位缓冲。
+     * @brief 按型号读取离散输入（功能码 02）：默认 8 路，ZQWL-IO-CN1R4 读 4 路。
+     * @param[out] bits 8 字节位缓冲（未读到的位保持 0）。
      * @return 成功返回 true。
      */
     bool read_di_block(uint8_t* bits);
+
+    /**
+     * @brief 按型号写单个继电器线圈（功能码 05）。
+     * @param[in] do_no 逻辑通道号。
+     * @param[in] value 目标值。
+     * @return 成功返回 true；型号不支持该通道时输出调试信息并返回 false。
+     */
+    bool write_do(uint8_t do_no, bool value);
 
     /**
      * @brief 读失败时把 DI 缓存质量置为 Timeout（值保留，已为 Bad 的不变）。

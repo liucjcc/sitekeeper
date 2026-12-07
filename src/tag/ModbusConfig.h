@@ -13,7 +13,8 @@
 //   block    description("")  仅显示用
 //   register length(按 type 推导)  byte_order(none；32 位类型先查 preset)
 //            decimals(float 缺省 5，其他类型 0)  unit("")  limit(无)  bits(无)  transform(none)
-//   control  di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
+//   control  model(""：默认 8 路；ZQWL-IO-CN1R4 = 4 路)
+//            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
 //   DO 通道  confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
 //   linkage  无（规则 enable(true) target(true) restore(true)）
 //   console  port(9000)（根节存在即启用）

@@ -20,17 +20,38 @@ find_package(Threads REQUIRED)
 # 5. 收集源码 (自动搜索 src/ 下所有的 .cpp 文件)
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 
-# 5.1 内置 libmodbus（上游不带 CMake，直接编源文件为静态库）
-set(LIBMODBUS_DIR ${CMAKE_SOURCE_DIR}/third_party/libmodbus)
-add_library(modbus STATIC
-    ${LIBMODBUS_DIR}/src/modbus.c
-    ${LIBMODBUS_DIR}/src/modbus-data.c
-    ${LIBMODBUS_DIR}/src/modbus-rtu.c
-    ${LIBMODBUS_DIR}/src/modbus-tcp.c)
-target_include_directories(modbus PUBLIC ${LIBMODBUS_DIR}/src)
-target_compile_definitions(modbus PUBLIC MODBUS_STATIC)
+# 5.1 libmodbus：Windows 用内置源码编静态库；Linux 直接链接系统 libmodbus
 if(WIN32)
+    set(LIBMODBUS_DIR ${CMAKE_SOURCE_DIR}/third_party/libmodbus)
+
+    # 生成版本头：modbus.h 会 include "modbus-version.h"，仓库里只有 .in 模板
+    set(LIBMODBUS_VERSION_MAJOR 3)
+    set(LIBMODBUS_VERSION_MINOR 1)
+    set(LIBMODBUS_VERSION_MICRO 10)
+    set(LIBMODBUS_VERSION "3.1.10")
+    configure_file(${LIBMODBUS_DIR}/src/modbus-version.h.in
+                   ${CMAKE_BINARY_DIR}/libmodbus-version/modbus-version.h @ONLY)
+
+    add_library(modbus STATIC
+        ${LIBMODBUS_DIR}/src/modbus.c
+        ${LIBMODBUS_DIR}/src/modbus-data.c
+        ${LIBMODBUS_DIR}/src/modbus-rtu.c
+        ${LIBMODBUS_DIR}/src/modbus-tcp.c)
+    target_include_directories(modbus PUBLIC
+        ${LIBMODBUS_DIR}/src
+        ${CMAKE_BINARY_DIR}/libmodbus-version)
+    target_compile_definitions(modbus PUBLIC MODBUS_STATIC)
     target_link_libraries(modbus PUBLIC ws2_32)
+else()
+    # Debian: apt install libmodbus-dev（无需 pkg-config）
+    find_path(LIBMODBUS_INCLUDE_DIR NAMES modbus.h PATH_SUFFIXES modbus)
+    find_library(LIBMODBUS_LIBRARY NAMES modbus)
+    if(NOT LIBMODBUS_INCLUDE_DIR OR NOT LIBMODBUS_LIBRARY)
+        message(FATAL_ERROR "未找到系统 libmodbus，请安装 libmodbus-dev")
+    endif()
+    add_library(modbus INTERFACE)
+    target_include_directories(modbus INTERFACE ${LIBMODBUS_INCLUDE_DIR})
+    target_link_libraries(modbus INTERFACE ${LIBMODBUS_LIBRARY})
 endif()
 
 # 6. 生成主程序目标

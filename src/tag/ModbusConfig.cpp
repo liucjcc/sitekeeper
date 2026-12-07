@@ -253,6 +253,7 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
         error = "control 必须是对象";
         return false;
     }
+    out.model = jc.value("model", std::string());
     out.port_label = jc.value("port_label", std::string());
     out.port_name = jc.value("port_name", std::string());
     out.port_settings = jc.value("port_settings", std::string());
@@ -562,6 +563,11 @@ bool ModbusConfig::validate(std::string& error) const {
             error = "control: port_name 不能为空";
             return false;
         }
+        if (!control_.model.empty() && control_.model != "ZQWL-IO-CN1R4") {
+            error = "control: 未知模块型号 '" + control_.model +
+                    "'（留空 = 默认 8 路，支持: ZQWL-IO-CN1R4）";
+            return false;
+        }
         if (control_.slave_id < 0) {
             error = "control: 缺少 slave_id";
             return false;
@@ -713,7 +719,9 @@ void ModbusConfig::print_config() const {
     }
     if (has_control_) {
         std::cout << "Control " << control_.port_label << " (" << control_.port_name
-                  << ", slave=" << control_.slave_id << ")" << std::endl;
+                  << ", slave=" << control_.slave_id;
+        if (!control_.model.empty()) std::cout << ", model=" << control_.model;
+        std::cout << ")" << std::endl;
         std::cout << "  DO: " << control_.do_channels.size()
                   << "  DI: " << control_.di_channels.size() << std::endl;
     }

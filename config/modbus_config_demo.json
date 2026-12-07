@@ -9,136 +9,38 @@
   "ports": [
     {
       "port_label": "A",
-      "port_name": "127.0.0.1:1502",
-      "port_settings": "tcp",
+      "port_name": "/dev/ttyS0",
+      "port_settings": "115200,8,n,1",
       "channels": [
         {
-          "name": "ac1",
-          "label": "机房空调1",
+          "name": "sampler1",
+          "label": "采样器",
           "slave_id": 1,
           "blocks": [
             {
-              "start_addr": 0,
-              "length": 10,
-              "description": "运行状态与参数区",
+              "start_addr": 7100,
+              "length": 40,
+              "description": "运行数据",
               "registers": [
-                {
-                  "offset": 0,
-                  "name": "status",
-                  "label": "运行状态",
-                  "type": "uint16",
-                  "bits": [
-                    { "bit": 0, "name": "power_on", "label": "开机" },
-                    { "bit": 1, "name": "cooling", "label": "制冷" },
-                    { "bit": 2, "name": "fan_fault", "label": "风机故障" },
-                    { "bit": 3, "name": "filter_blocked", "label": "过滤网堵塞" }
-                  ]
-                },
-                {
-                  "offset": 1,
-                  "name": "return_air_temp",
-                  "label": "回风温度",
-                  "type": "int16",
-                  "decimals": 1,
-                  "unit": "℃",
-                  "limit": { "min_limit": -10.0, "max_limit": 60.0 },
-                  "transform": { "type": "formula", "expression": "raw*0.1" }
-                },
-                {
-                  "offset": 2,
-                  "name": "return_air_humidity",
-                  "label": "回风湿度",
-                  "type": "uint16",
-                  "decimals": 1,
-                  "unit": "%RH",
-                  "limit": { "min_limit": 0.0, "max_limit": 100.0 },
-                  "transform": { "type": "formula", "expression": "raw*0.1" }
-                },
-                {
-                  "offset": 3,
-                  "name": "set_temp",
-                  "label": "设定温度",
-                  "type": "int16",
-                  "decimals": 1,
-                  "unit": "℃",
-                  "transform": { "type": "formula", "expression": "raw*0.1" }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "name": "pdu1",
-          "label": "精密配电柜",
-          "slave_id": 5,
-          "blocks": [
-            {
-              "start_addr": 100,
-              "length": 8,
-              "description": "电参量区",
-              "registers": [
-                {
-                  "offset": 0,
-                  "name": "voltage_a",
-                  "label": "A相电压",
-                  "type": "float",
-                  "decimals": 1,
-                  "unit": "V",
-                  "limit": { "min_limit": 180.0, "max_limit": 260.0 }
-                },
-                {
-                  "offset": 2,
-                  "name": "current_a",
-                  "label": "A相电流",
-                  "type": "float",
-                  "decimals": 2,
-                  "unit": "A"
-                },
-                {
-                  "offset": 4,
-                  "name": "total_active_power",
-                  "label": "总有功功率",
-                  "type": "float",
-                  "decimals": 2,
-                  "unit": "kW"
-                },
-                {
-                  "offset": 6,
-                  "name": "active_energy",
-                  "label": "正向有功电能",
-                  "type": "uint32",
-                  "decimals": 2,
-                  "unit": "kWh",
-                  "transform": { "type": "formula", "expression": "raw*0.01" }
-                }
+                { "offset": 0, "type": "float", "decimals": 6, "name": "gps_latitude", "label": "纬度" },
+                { "offset": 2, "type": "float", "decimals": 6, "name": "gps_longitude", "label": "经度" },
+                { "offset": 6, "type": "float", "decimals": 1, "name": "ambient_press", "label": "大气压" },
+                { "offset": 10, "type": "float", "decimals": 1, "name": "ambient_temp", "label": "环境温度" },
+                { "offset": 26, "type": "float", "decimals": 1, "name": "ambient_humid", "label": "环境湿度" },
+                { "offset": 18, "type": "float", "decimals": 1, "name": "filter_store_temp", "label": "储存温度" }
               ]
             },
             {
-              "start_addr": 200,
-              "length": 3,
-              "description": "机柜状态字",
+              "start_addr": 7140,
+              "length": 40,
+              "description": "device_id等配置参数",
               "registers": [
-                {
-                  "offset": 0,
-                  "name": "alarm_word",
-                  "label": "告警字",
-                  "type": "uint16",
-                  "bits": [
-                    { "bit": 0, "name": "over_voltage", "label": "过压" },
-                    { "bit": 1, "name": "under_voltage", "label": "欠压" },
-                    { "bit": 2, "name": "over_current", "label": "过流" },
-                    { "bit": 3, "name": "spd_fault", "label": "防雷器失效" }
-                  ]
-                },
-                {
-                  "offset": 1,
-                  "name": "active_energy_bcd",
-                  "label": "正向有功电能(BCD)",
-                  "type": "uint32",
-                  "decimals": 2,
-                  "unit": "kWh",
-                  "transform": { "type": "bcd", "bcd_digits": 8 }
-                }
+                { "offset": 0, "type": "uint16", "name": "running_state", "label": "运行状态" },
+                { "offset": 1, "type": "int16", "name": "work_state", "label": "气泵状态" },
+                { "offset": 30, "type": "uint16", "name": "alarm_state", "label": "报警" },
+                { "offset": 31, "type": "uint16", "name": "sys_state", "label": "系统状态" },
+                { "offset": 32, "type": "uint32", "name": "sampling_start_timestamp", "label": "开始时间" },
+                { "offset": 34, "type": "uint32", "name": "sampling_stop_timestamp", "label": "停止时间" }
               ]
             }
           ]
@@ -204,29 +106,16 @@
     }
   ],
   "control": {
+    "model": "ZQWL-IO-CN1R4",
     "port_label": "C",
-    "port_name": "127.0.0.1:1503",
-    "port_settings": "tcp",
-    "slave_id": 10,
+    "port_name": "/dev/ttyS1",
+    "port_settings": "9600,8,N,1",
+    "slave_id": 2,
     "do_channels": [
-      { "do_no": 0, "name": "ac1_switch", "label": "空调1开关", "confirm_di": 0 },
-      { "do_no": 1, "name": "ac2_switch", "label": "空调2开关", "confirm_di": 1 },
-      { "do_no": 2, "name": "fresh_air_switch", "label": "新风机开关", "confirm_di": 2 },
-      { "do_no": 3, "name": "lighting", "label": "照明回路" },
-      { "do_no": 4, "name": "access_power", "label": "门禁电源" },
-      { "do_no": 5, "name": "spare_do5", "label": "备用DO5" },
-      { "do_no": 6, "name": "spare_do6", "label": "备用DO6" },
-      { "do_no": 7, "name": "alarm_light", "label": "事故告警灯" }
-    ],
-    "di_channels": [
-      { "di_no": 0, "name": "ac1_running", "label": "空调1运行" },
-      { "di_no": 1, "name": "ac2_running", "label": "空调2运行" },
-      { "di_no": 2, "name": "fresh_air_running", "label": "新风机运行" },
-      { "di_no": 3, "name": "mains_status", "label": "市电状态" },
-      { "di_no": 4, "name": "water_leak", "label": "水浸" },
-      { "di_no": 5, "name": "smoke", "label": "烟感" },
-      { "di_no": 6, "name": "front_door", "label": "前门" },
-      { "di_no": 7, "name": "back_door", "label": "后门" }
+      { "do_no": 0, "name": "ac1", "label": "空调1" },
+      { "do_no": 1, "name": "ac2", "label": "空调2" },
+      { "do_no": 2, "name": "fan", "label": "排气扇" },
+      { "do_no": 3, "name": "light", "label": "照明" }
     ]
   },
   "console": {},
@@ -234,6 +123,7 @@
     {
       "name": "voltage_high_fan",
       "label": "电压过高开新风机",
+      "enable": false,
       "channel": "pdu1",
       "reg": "voltage_a",
       "level": "high",
@@ -243,6 +133,7 @@
     {
       "name": "voltage_low_ac2",
       "label": "电压过低开空调2不复位",
+      "enable": false,
       "channel": "pdu1",
       "reg": "voltage_a",
       "level": "low",
