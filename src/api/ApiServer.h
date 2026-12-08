@@ -216,7 +216,7 @@ private:
     std::mutex ctl_mtx_;                 // try_lock 忙锁：同时只执行一条指令
 
     struct CacheEntry {
-        std::string signature;           // 参数签名（do/value），用于 id conflict 判定
+        std::string signature;           // 参数签名（do/power），用于 id conflict 判定
         std::string response;            // 完整回执 JSON 文本
         int64_t     ts_ms = 0;           // 写入时刻（TTL 判定）
     };
