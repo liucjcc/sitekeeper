@@ -40,7 +40,7 @@ public:
      * @param[in]  tags     编译点表，生命周期须长于本对象。
      * @param[in]  executor 控制执行器（通常包 ControlLoop::execute）。
      * @param[in]  read_do  DO 状态读取器（通常包 ControlLoop::do_state）。
-     * @param[out] error    失败原因（通道/寄存器名写错、触发点无 limit 等）。
+     * @param[out] error    失败原因（通道/寄存器名写错、触发点无 limit/位报警等）。
      * @return 成功返回 true。
      */
     bool start(const ModbusConfig& config, const CompiledTags& tags,

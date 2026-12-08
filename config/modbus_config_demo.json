@@ -177,6 +177,7 @@
                 {
                   "offset": 0, "name": "di_status", "label": "DI状态",
                   "type": "uint16",
+                  "alarm": { "bit": 2, "edge": "high" },
                   "bits": [
                     { "bit": 0, "name": "front_door", "label": "前门" },
                     { "bit": 1, "name": "back_door", "label": "后门" },

@@ -6,7 +6,7 @@
 #include "tag/ModbusConfig.h"
 
 AlarmEvaluator::AlarmEvaluator(const TagTable& tags)
-    : tags_(&tags), states_(tags.tags.size()) {
+    : tags_(&tags), states_(tags.tags.size()), bit_states_(tags.tags.size(), -1) {
     for (std::size_t i = 0; i < states_.size(); ++i) {
         states_[i].tag_id = static_cast<uint32_t>(i);
     }
@@ -23,17 +23,49 @@ void AlarmEvaluator::evaluate(const std::vector<PointValue>& values) {
         for (std::size_t i = 0; i < count; ++i) {
             const TagDef& tag = tags_->tags[i];
             const RegisterConfig* reg = tag.reg;
-            if (reg == nullptr || !reg->has_limit) continue;
-            if (tag.bit_index >= 0) continue;               // 位点位不判限值
+            if (reg == nullptr) continue;
+            const bool bit_alarm = reg->alarm.enable;
+            if (!reg->has_limit && !bit_alarm) continue;
+            // 位点位仅在承载本寄存器的位报警时参与评估（带 bits 的寄存器只有位点位）
+            if (tag.bit_index >= 0 &&
+                !(bit_alarm && tag.bit_index == reg->alarm.bit)) continue;
 
             const PointValue& point = values[i];
             if (point.quality != Quality::Good) continue;   // 坏点冻结告警状态
+
+            AlarmState& state = states_[i];
+            if (bit_alarm) {
+                const int8_t bit = static_cast<int8_t>(
+                    (static_cast<int64_t>(point.raw) >> reg->alarm.bit) & 1);
+                int8_t& prev = bit_states_[i];
+                if (prev < 0) {
+                    prev = bit;                             // 首次采样只建基线
+                    continue;
+                }
+                if (bit == prev) continue;
+                prev = bit;
+                const bool rising = bit != 0;
+                AlarmLevel level = AlarmLevel::None;
+                if (reg->alarm.edge == "both") {
+                    level = rising ? AlarmLevel::High : AlarmLevel::Low;
+                } else if (reg->alarm.edge == "low") {
+                    level = rising ? AlarmLevel::None : AlarmLevel::Low;
+                } else {                                    // high
+                    level = rising ? AlarmLevel::High : AlarmLevel::None;
+                }
+                state.value = bit;
+                state.ts_ms = point.ts_ms;
+                if (level != state.level) {
+                    state.level = level;
+                    changed.push_back(state);
+                }
+                continue;
+            }
 
             AlarmLevel level = AlarmLevel::None;
             if (point.value < reg->limit.min_limit) level = AlarmLevel::Low;
             else if (point.value > reg->limit.max_limit) level = AlarmLevel::High;
 
-            AlarmState& state = states_[i];
             state.value = point.value;
             state.ts_ms = point.ts_ms;
             if (level != state.level) {

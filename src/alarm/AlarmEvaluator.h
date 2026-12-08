@@ -8,7 +8,9 @@
 #include "snap/PointValue.h"
 #include "tag/TagDef.h"
 
-// 点位告警：只对 RegisterConfig 带上下限（has_limit）的整寄存器点生效。
+// 点位告警：阈值（limit）与单位状态（alarm）两类，均只对整寄存器点生效。
+// 位状态报警按原始寄存器值的指定位做边沿检测：high=变1报警，low=变0报警，
+// both=变1 报 High / 变0 报 Low；首次采样只建基线。
 // 由 AlarmService 周期拉取全局快照值调用 evaluate()，仅在等级变化时回调，
 // 不重复上报；Bad/Timeout 点冻结当前等级。
 // evaluate()/active()/set_callback() 线程安全。
@@ -60,5 +62,6 @@ private:
     const TagTable* tags_;
     AlarmCallback callback_;
     std::vector<AlarmState> states_;    // 下标 = TagDef::id
+    std::vector<int8_t> bit_states_;    // 位报警上一位值；-1 = 尚未建立基线
     mutable std::mutex mutex_;
 };

@@ -126,6 +126,17 @@ bool parse_register(const json& jr,
         reg.limit.max_limit = jl.value("max_limit", 0.0);
     }
 
+    if (jr.contains("alarm")) {
+        const auto& ja = jr["alarm"];
+        if (!ja.is_object()) {
+            error = where + ": 'alarm' 必须是对象";
+            return false;
+        }
+        reg.alarm.enable = true;
+        reg.alarm.bit = ja.value("bit", -1);
+        reg.alarm.edge = ja.value("edge", std::string("high"));
+    }
+
     if (jr.contains("bits")) {
         if (!jr["bits"].is_array()) {
             error = where + ": 'bits' 必须是数组";
@@ -610,6 +621,40 @@ bool ModbusConfig::validate(std::string& error) const {
                     if (reg.has_limit && reg.limit.min_limit > reg.limit.max_limit) {
                         error = rwhere + ": limit 上下限颠倒";
                         return false;
+                    }
+                    if (reg.alarm.enable) {
+                        if (reg.type != RegValueType::Int16 &&
+                            reg.type != RegValueType::Uint16) {
+                            error = rwhere + ": alarm 仅支持 int16/uint16";
+                            return false;
+                        }
+                        if (reg.alarm.bit < 0 || reg.alarm.bit >= 16) {
+                            error = rwhere + ": alarm.bit 越界（0~15）";
+                            return false;
+                        }
+                        if (reg.alarm.edge != "high" && reg.alarm.edge != "low" &&
+                            reg.alarm.edge != "both") {
+                            error = rwhere + ": alarm.edge 须为 high/low/both";
+                            return false;
+                        }
+                        if (!reg.bits.empty()) {
+                            bool found = false;
+                            for (const auto& b : reg.bits) {
+                                if (b.bit == reg.alarm.bit) {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if (!found) {
+                                error = rwhere +
+                                        ": alarm.bit 不在 bits 列表中（位报警须指向 bits 中的一位）";
+                                return false;
+                            }
+                        }
+                        if (reg.has_limit) {
+                            error = rwhere + ": alarm 与 limit 不能同时配置";
+                            return false;
+                        }
                     }
                 }
             }

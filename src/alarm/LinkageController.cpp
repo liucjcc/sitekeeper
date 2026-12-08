@@ -74,21 +74,26 @@ bool LinkageController::start(const ModbusConfig& config, const CompiledTags& ta
             error = rwhere + ": 寄存器 name '" + rule.reg + "' 在通道内重名";
             return false;
         }
-        if (!reg->has_limit) {
-            error = rwhere + ": 触发点没有 limit 限值";
+        if (!reg->has_limit && !reg->alarm.enable) {
+            error = rwhere + ": 触发点没有 limit 限值或位报警（alarm）";
             return false;
         }
 
-        // 找整寄存器 tag（带 bits 的寄存器只有位点位，不能做联动触发）
+        // 定位承载报警状态的点位：位报警优先取 alarm.bit 对应的位点位
+        // （带 bits 的寄存器只有位点位），否则取整寄存器点位
         const TagDef* tag = nullptr;
+        const TagDef* whole = nullptr;
         for (const auto& t : tags.table.tags) {
-            if (t.channel_id == channel->id && t.reg == reg && t.bit_index < 0) {
+            if (t.channel_id != channel->id || t.reg != reg) continue;
+            if (reg->alarm.enable && t.bit_index == reg->alarm.bit) {
                 tag = &t;
                 break;
             }
+            if (t.bit_index < 0) whole = &t;
         }
+        if (tag == nullptr) tag = whole;
         if (tag == nullptr) {
-            error = rwhere + ": 触发点没有整寄存器点位（带 bits 的寄存器不能做联动触发）";
+            error = rwhere + ": 触发点没有可用点位（带 bits 的寄存器需配置 alarm.bit 指向其中一位）";
             return false;
         }
 

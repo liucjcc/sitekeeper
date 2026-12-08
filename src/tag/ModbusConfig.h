@@ -13,6 +13,9 @@
 //   block    description("")  仅显示用
 //   register length(按 type 推导)  byte_order(none；32 位类型先查 preset)
 //            decimals(float 缺省 5，其他类型 0)  unit("")  limit(无)  bits(无)  transform(none)
+//            alarm(无)：单位状态报警 {"bit":0~15, "edge":"high|low|both"}，
+//            仅 int16/uint16，与 limit 互斥；high=变1报警，low=变0报警，
+//            both=变1 报 high / 变0 报 low
 //   control  model(""：默认 8 路；ZQWL-IO-CN1R4 = 4 路)
 //            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
 //   DO 通道  confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
@@ -61,6 +64,13 @@ struct TransformConfig {
     int           bcd_digits = 0;
 };
 
+// 单位状态报警：监控寄存器原始值的某一位，按边沿产生事件
+struct BitAlarmConfig {
+    bool        enable = false;
+    int         bit = 0;            // 位号（0~15，仅 16 位整型寄存器）
+    std::string edge = "high";      // high=变1报警；low=变0报警；both=两个方向都报警
+};
+
 struct RegisterConfig {
     int             offset = 0;      // 相对 BlockConfig::start_addr
     int             length = 1;      // 占用寄存器数（解析时由 type 推导：16 位=1，32 位/float=2）
@@ -72,6 +82,7 @@ struct RegisterConfig {
     std::string     unit;
     bool            has_limit = false;
     ValueRange      limit;
+    BitAlarmConfig  alarm;
     std::vector<BitConfig> bits;
     TransformConfig transform;
 };
