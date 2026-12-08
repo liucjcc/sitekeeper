@@ -394,8 +394,9 @@ namespace ConfigTool.Services
             };
             if (item.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object)
             {
-                ch.OnText = status.TryGetProperty("on", out var on) ? on.GetString() ?? "" : "";
-                ch.OffText = status.TryGetProperty("off", out var off) ? off.GetString() ?? "" : "";
+                // 网关按数值键上报显示文本：{"1": "开文本", "0": "关文本"}
+                ch.OnText = status.TryGetProperty("1", out var on) ? on.GetString() ?? "" : "";
+                ch.OffText = status.TryGetProperty("0", out var off) ? off.GetString() ?? "" : "";
             }
             return ch;
         }

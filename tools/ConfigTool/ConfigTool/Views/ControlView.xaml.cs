@@ -61,7 +61,8 @@ namespace ConfigTool.Views
             _diCards.Clear();
             foreach (ControlChannel ch in info.Do)
             {
-                _doCards.Add(new DoCard(ch.No, $"DO{ch.No} {ch.Display}".TrimEnd()));
+                _doCards.Add(new DoCard(ch.No, $"DO{ch.No} {ch.Display}".TrimEnd(),
+                    ch.OnText, ch.OffText));
             }
             foreach (ControlChannel ch in info.Di)
             {
@@ -86,7 +87,7 @@ namespace ConfigTool.Views
             {
                 foreach (DoCard card in _doCards)
                 {
-                    if (card.No < 8) card.StateText = frame.Do[card.No] ? "1" : "0";
+                    if (card.No < 8) card.SetValue(frame.Do[card.No]);
                 }
                 foreach (IoCard card in _diCards)
                 {
@@ -150,14 +151,18 @@ namespace ConfigTool.Views
     {
         private string _stateText = "-";
 
-        public DoCard(int no, string title)
+        public DoCard(int no, string title, string onText = "", string offText = "")
         {
             No = no;
             Title = title;
+            OnText = onText;
+            OffText = offText;
         }
 
         public int No { get; }
         public string Title { get; }
+        public string OnText { get; }
+        public string OffText { get; }
 
         public string StateText
         {
@@ -167,6 +172,14 @@ namespace ConfigTool.Views
                 _stateText = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StateText)));
             }
+        }
+
+        /// <summary>按逻辑值 1/0 设置状态文本，未配置文本时回退显示 1/0。</summary>
+        public void SetValue(bool value)
+        {
+            StateText = value
+                ? (OnText.Length > 0 ? OnText : "1")
+                : (OffText.Length > 0 ? OffText : "0");
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

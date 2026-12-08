@@ -59,7 +59,8 @@ namespace ConfigTool.Views
             _diCards.Clear();
             foreach (ControlChannel ch in info.Do)
             {
-                _doCards.Add(new IoCard(ch.No, $"DO{ch.No} {ch.Display}".TrimEnd(), "-"));
+                _doCards.Add(new IoCard(ch.No, $"DO{ch.No} {ch.Display}".TrimEnd(), "-",
+                    ch.OnText, ch.OffText));
             }
             foreach (ControlChannel ch in info.Di)
             {
