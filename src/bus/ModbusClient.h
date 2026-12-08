@@ -72,6 +72,13 @@ public:
     bool set_slave_id(int slave_id);
 
     /**
+     * @brief 设置响应超时（慢设备 / 4G TCP 需要放宽）。
+     * @param[in] timeout_ms 超时毫秒数（>0）。
+     * @return 成功返回 true。
+     */
+    bool set_response_timeout(int timeout_ms);
+
+    /**
      * @brief 读保持寄存器（功能码 03）。
      * @param[in]  start_addr 起始寄存器地址。
      * @param[in]  count      读取数量。

@@ -63,6 +63,8 @@ private:
     struct BlockPlan {
         const BlockConfig*    block = nullptr;
         std::vector<RegGroup> regs;
+        int                   fail_count = 0;   // 连续读取失败次数（成功清零）
+        int64_t               next_try_ms = 0;  // 退避期内不读（下次允许重试时间）
     };
     struct ChannelPlan {
         int                   slave_id = 0;
@@ -106,4 +108,10 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> stop_requested_{false};
     uint32_t seq_ = 0;
+
+    int     fail_streak_ = 0;        // 连续整轮读取失败次数（任一成功即清零）
+    bool    reopen_pending_ = false; // 等待重连（连接已关闭）
+    bool    link_down_ = false;      // 已打印中断日志，恢复时再打印一次
+    int64_t next_open_ms_ = 0;       // 下次重连尝试时间
+    int64_t reopen_interval_ms_ = 5000; // 重连退避：5s 起步，连续失败拉长到 30s
 };

@@ -26,6 +26,8 @@ public:
 	mathexpr() {};
 	virtual ~mathexpr() {};
 	static double value(const std::string, std::vector<expr_var_t>, bool&);
+	// 带编译缓存的求值：表达式+变量名序列只编译一次，高频轮询场景用（线程安全）
+	static double value_cached(const std::string, std::vector<expr_var_t>, bool&);
 	static int logical(const std::string, std::vector<expr_var_t>, bool&);
 	static const std::string last_error();
 };

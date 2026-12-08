@@ -1,11 +1,14 @@
 #include "tag/ModbusConfig.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
 #include <set>
 
 #include <nlohmann/json.hpp>
+
+#include "bus/ModbusClient.h"
 
 using json = nlohmann::json;
 
@@ -225,6 +228,7 @@ bool parse_port(const json& jp,
     port.port_name = jp.value("port_name", std::string());
     port.port_settings = jp.value("port_settings", std::string());
     port.poll_interval_ms = jp.value("poll_interval_ms", 1000);
+    port.timeout_ms = jp.value("timeout_ms", 0);
     port.states_register = static_cast<int16_t>(jp.value("states_register", 0));
 
     if (!jp.contains("channels") || !jp["channels"].is_array()) {
@@ -587,16 +591,53 @@ bool ModbusConfig::validate(std::string& error) const {
             error = "端口 " + port.port_label + ": port_name 不能为空";
             return false;
         }
-        if (port.poll_interval_ms <= 0) {
-            error = "端口 " + port.port_label + ": poll_interval_ms 必须大于 0";
+        if (port.poll_interval_ms < 50) {
+            error = "端口 " + port.port_label +
+                    ": poll_interval_ms 必须 ≥ 50（防止总线满负荷）";
             return false;
+        }
+        if (port.timeout_ms < 0 || port.timeout_ms > 60000) {
+            error = "端口 " + port.port_label +
+                    ": timeout_ms 须在 0~60000（0 = libmodbus 默认）";
+            return false;
+        }
+        if (port.port_settings.empty()) {
+            error = "端口 " + port.port_label +
+                    ": port_settings 为空（TCP 填 \"tcp\"，RTU 填 \"9600,8,N,1\" 形式）";
+            return false;
+        }
+        if (port.port_settings == "tcp") {
+            const std::size_t pos = port.port_name.rfind(':');
+            bool ok = pos != std::string::npos && pos != 0 &&
+                      pos + 1 < port.port_name.size();
+            if (ok) {
+                const std::string port_text = port.port_name.substr(pos + 1);
+                char* end = nullptr;
+                const long value = std::strtol(port_text.c_str(), &end, 10);
+                ok = end != port_text.c_str() && *end == '\0' &&
+                     value > 0 && value <= 65535;
+            }
+            if (!ok) {
+                error = "端口 " + port.port_label + ": TCP 地址非法 '" +
+                        port.port_name + "'（须为 host:port）";
+                return false;
+            }
+        } else {
+            SerialSettings settings;
+            if (!ModbusClient::parse_serial_settings(port.port_settings, settings) ||
+                !settings.valid) {
+                error = "端口 " + port.port_label + ": 串口参数非法 '" +
+                        port.port_settings + "'" +
+                        (settings.error.empty() ? "" : "（" + settings.error + "）");
+                return false;
+            }
         }
 
         for (const auto& ch : port.channels) {
             const std::string cwhere =
                 "端口 " + port.port_label + " 通道 " + std::to_string(ch.id);
-            if (ch.slave_id < 0) {
-                error = cwhere + ": 缺少 slave_id";
+            if (ch.slave_id < 0 || ch.slave_id > 247) {
+                error = cwhere + ": slave_id 须在 0..247（0 = 广播地址，读取无应答）";
                 return false;
             }
             if (ch.slave_id == 0) {
@@ -611,6 +652,10 @@ bool ModbusConfig::validate(std::string& error) const {
                 }
                 if (blk.length > 125) {
                     error = cwhere + ": block.length 超过单次读取上限 125";
+                    return false;
+                }
+                if (blk.start_addr + blk.length - 1 > 0xFFFF) {
+                    error = cwhere + ": block 地址越界（start_addr + length - 1 超过 65535）";
                     return false;
                 }
                 for (const auto& reg : blk.registers) {
@@ -692,8 +737,8 @@ bool ModbusConfig::validate(std::string& error) const {
                     "'（留空 = 默认 8 路，支持: ZQWL-IO-CN1R4）";
             return false;
         }
-        if (control_.slave_id < 0) {
-            error = "control: 缺少 slave_id";
+        if (control_.slave_id < 0 || control_.slave_id > 247) {
+            error = "control: slave_id 须在 0..247（0 = 广播地址，写入广播且读取无应答）";
             return false;
         }
         if (control_.slave_id == 0) {

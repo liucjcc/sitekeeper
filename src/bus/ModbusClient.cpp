@@ -1,5 +1,6 @@
 #include "bus/ModbusClient.h"
 
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -47,7 +48,8 @@ bool ModbusClient::parse_serial_settings(const std::string& config, SerialSettin
         if (is_all_digits(t)) {
             const int v = std::atoi(t.c_str());
             const int bauds[] = {300, 600, 1200, 2400, 4800, 9600,
-                                 14400, 19200, 38400, 57600, 115200};
+                                 14400, 19200, 38400, 57600, 115200,
+                                 230400, 460800};
             bool is_baud = false;
             for (int b : bauds) {
                 if (v == b) { is_baud = true; break; }
@@ -147,6 +149,21 @@ bool ModbusClient::set_slave_id(int slave_id) {
     if (modbus_set_slave(static_cast<modbus_t*>(ctx_), slave_id) != 0) {
         errno_ = errno;
         error_ = std::string("设置从站地址失败: ") + modbus_strerror(errno_);
+        return false;
+    }
+    return true;
+}
+
+bool ModbusClient::set_response_timeout(int timeout_ms) {
+    if (ctx_ == nullptr) {
+        error_ = "设备未打开";
+        return false;
+    }
+    const uint32_t sec = static_cast<uint32_t>(timeout_ms / 1000);
+    const uint32_t usec = static_cast<uint32_t>((timeout_ms % 1000) * 1000);
+    if (modbus_set_response_timeout(static_cast<modbus_t*>(ctx_), sec, usec) != 0) {
+        errno_ = errno;
+        error_ = std::string("设置响应超时失败: ") + modbus_strerror(errno_);
         return false;
     }
     return true;

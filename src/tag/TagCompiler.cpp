@@ -1,5 +1,6 @@
 #include "tag/TagCompiler.h"
 
+#include <set>
 #include <utility>
 
 namespace {
@@ -24,30 +25,68 @@ bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error
     error.clear();
     out = CompiledTags();
 
+    std::set<std::string> point_names;   // 全局点位全名唯一（含位点位）
+
     for (const auto& port : cfg.ports()) {
         if (!port.enable) continue;
         for (const auto& ch : port.channels) {
             for (const auto& blk : ch.blocks) {
                 for (const auto& reg : blk.registers) {
-                    const uint16_t addr =
-                        static_cast<uint16_t>(blk.start_addr + reg.offset);
+                    const std::string rwhere =
+                        "端口 " + port.port_label + " 通道 " + std::to_string(ch.id) +
+                        " 寄存器 '" + reg.name + "'";
 
-                    auto add_tag = [&](int8_t bit_index) {
+                    if (reg.name.empty()) {
+                        error = "端口 " + port.port_label + " 通道 " +
+                                std::to_string(ch.id) + ": offset=" +
+                                std::to_string(reg.offset) + " 的寄存器缺少 name";
+                        return false;
+                    }
+
+                    std::set<int> bit_nums;
+                    std::set<std::string> bit_names;
+                    for (const auto& bit : reg.bits) {
+                        if (!bit_nums.insert(static_cast<int>(bit.bit)).second) {
+                            error = rwhere + ": bit " + std::to_string(bit.bit) +
+                                    " 重复定义";
+                            return false;
+                        }
+                        if (!bit.name.empty() &&
+                            !bit_names.insert(bit.name).second) {
+                            error = rwhere + ": bit 名称重复 '" + bit.name + "'";
+                            return false;
+                        }
+                    }
+
+                    const int reg_addr = blk.start_addr + reg.offset;
+                    if (reg_addr > 0xFFFF) {
+                        error = rwhere + ": 寄存器地址超过 65535";
+                        return false;
+                    }
+                    const uint16_t addr = static_cast<uint16_t>(reg_addr);
+
+                    auto add_tag = [&](int8_t bit_index) -> bool {
                         TagDef tag;
                         tag.id = static_cast<uint32_t>(out.table.tags.size());
                         tag.reg = &reg;
                         tag.channel_id = static_cast<uint16_t>(ch.id);
                         tag.reg_addr = addr;
                         tag.bit_index = bit_index;
+                        const std::string full = tag_full_name(tag);
+                        if (!point_names.insert(full).second) {
+                            error = "点位名称重复: '" + full + "'（" + rwhere + "）";
+                            return false;
+                        }
                         out.table.tags.push_back(tag);
                         out.by_channel[ch.id].push_back(tag.id);
+                        return true;
                     };
 
                     if (reg.bits.empty()) {
-                        add_tag(-1);
+                        if (!add_tag(-1)) return false;
                     } else {
                         for (const auto& bit : reg.bits) {
-                            add_tag(static_cast<int8_t>(bit.bit));
+                            if (!add_tag(static_cast<int8_t>(bit.bit))) return false;
                         }
                     }
                 }
@@ -78,6 +117,11 @@ bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error
             const auto it = name_to_id.find(input.second);
             if (it == name_to_id.end()) {
                 error = "公式 " + formula.name + " 的输入点位不存在: " + input.second;
+                return false;
+            }
+            if (it->second >= out.table.tags.size()) {
+                // 首版决策：不支持公式间级联（级联值会晚一帧，且增加依赖环风险）
+                error = "公式 " + formula.name + " 的输入不支持引用计算点: " + input.second;
                 return false;
             }
             def.input_ids.push_back(it->second);

@@ -96,6 +96,11 @@ void decode_register(const RegisterConfig& reg, int bit_index,
     switch (reg.transform.type) {
     case TransformType::Formula:
         out.value = eval_formula(reg.transform.expression, numeric);
+        if (!std::isfinite(out.value)) {
+            // 变换结果非有限（除零/溢出等）不可用，避免污染快照和告警
+            out.value = 0.0;
+            out.quality = Quality::Bad;
+        }
         break;
     case TransformType::BCD: {
         const uint32_t bits = (reg.length >= 2)

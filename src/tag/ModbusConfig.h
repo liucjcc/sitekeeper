@@ -8,7 +8,8 @@
 #include "control/ControlConfig.h"
 
 // 配置文件可选字段与默认值（只写非默认值即可）：
-//   port     enable(true)  poll_interval_ms(1000)  states_register(0)
+//   port     enable(true)  poll_interval_ms(1000，最小 50)  timeout_ms(0 = libmodbus 默认)
+//            states_register(0)
 //   channel  name("")  label("")  仅显示用
 //   block    description("")  仅显示用
 //   register length(按 type 推导)  byte_order(none；32 位类型先查 preset)
@@ -21,8 +22,9 @@
 //            可选 linkage {do_no, target(true), restore(true)}：报警期间纠偏 DO，恢复按 restore 复位
 //   control  model(""：默认 8 路；ZQWL-IO-CN1R4 = 4 路)
 //            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
+//            manual_override_ms(600000：人工优先窗口，0=关闭；人工命令写成功后开窗)
 //   DO 通道  power_on("off"：上电恢复 off/on/last)
-//            nc(false：常闭反相，逻辑开 = 写线圈 0，仅 API power 换算)
+//            nc(false：常闭接线；全链路统一逻辑语义，物理线圈值 = 逻辑 XOR nc，仅 ControlLoop 换算)
 //            status{"1","0"}（值 1/0 的显示文本，可空）
 //            confirm{di,status}（反馈 DI 路号与 DO 开时期的期望状态 on/off；
 //            可省略 = 无反馈）  confirm_timeout_ms(5000)
@@ -165,6 +167,7 @@ struct PortConfig {
     std::string  port_name;
     std::string  port_settings;
     int          poll_interval_ms = 1000;
+    int          timeout_ms = 0;         // 响应超时；0 = libmodbus 默认
     int16_t      states_register = 0;
     std::vector<ChannelConfig> channels;
 };

@@ -1,6 +1,7 @@
 #include "snap/ComputedEvaluator.h"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -38,7 +39,8 @@ void evaluate_computed(const CompiledTags& tags, SnapshotStore& snap) {
         }
 
         double result = 0.0;
-        if (inputs_good && eval_formula(def.formula->expression, vars, result)) {
+        if (inputs_good && eval_formula(def.formula->expression, vars, result) &&
+            std::isfinite(result)) {
             point.value = result;
             point.raw = result;   // 计算点位没有寄存器原始值，raw 同 value
             point.quality = Quality::Good;

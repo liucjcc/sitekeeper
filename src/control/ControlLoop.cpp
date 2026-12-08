@@ -1,5 +1,6 @@
 #include "control/ControlLoop.h"
 
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -20,9 +21,15 @@ int64_t now_ms() {
 bool split_host_port(const std::string& text, std::string& host, int& port) {
     const std::size_t pos = text.rfind(':');
     if (pos == std::string::npos || pos == 0 || pos + 1 >= text.size()) return false;
+    const std::string port_text = text.substr(pos + 1);
+    char* end = nullptr;
+    errno = 0;
+    const long value = std::strtol(port_text.c_str(), &end, 10);
+    if (end == port_text.c_str() || *end != '\0' || errno == ERANGE) return false;
+    if (value <= 0 || value > 65535) return false;
     host = text.substr(0, pos);
-    port = std::atoi(text.c_str() + pos + 1);
-    return port > 0 && port <= 65535;
+    port = static_cast<int>(value);
+    return true;
 }
 
 } // namespace

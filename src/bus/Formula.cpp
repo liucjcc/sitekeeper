@@ -12,7 +12,8 @@ bool eval_formula(const std::string& expression,
         expr_vars.emplace_back(var.name, var.value);
     }
     bool ok = true;
-    result = mathexpr::value(expression, expr_vars, ok);
+    // 编译缓存版本：同一表达式/变量名序列只编译一次
+    result = mathexpr::value_cached(expression, expr_vars, ok);
     return ok;
 }
 

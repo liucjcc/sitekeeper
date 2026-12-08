@@ -1646,6 +1646,344 @@ void test_api_sse_initial_snapshot() {
 	std::remove(path.c_str());
 }
 
+void test_config_block_address_range() {
+	std::string error;
+	const std::string bad_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 65530,
+					"length": 10,
+					"registers": [{"name": "v", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig bad;
+	require(!bad.load_config(bad_path, error), "地址越界的 block 未被拒绝");
+	require(error.find("越界") != std::string::npos,
+			"地址越界错误信息不符: " + error);
+	std::remove(bad_path.c_str());
+
+	const std::string ok_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 65530,
+					"length": 6,
+					"registers": [{"name": "v", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig ok;
+	require(ok.load_config(ok_path, error), "地址上界内配置应合法: " + error);
+	std::remove(ok_path.c_str());
+}
+
+void test_tag_name_conflicts() {
+	std::string error;
+
+	const std::string dup_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 4,
+					"registers": [
+						{"name": "v", "type": "uint16", "offset": 0},
+						{"name": "v", "type": "uint16", "offset": 2}
+					]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig dup;
+	require(dup.load_config(dup_path, error), "重名配置加载阶段不应失败: " + error);
+	CompiledTags dup_tags;
+	require(!compile_tags(dup, dup_tags, error), "跨寄存器重名点位未被拒绝");
+	require(error.find("重复") != std::string::npos, "重名错误信息不符: " + error);
+	std::remove(dup_path.c_str());
+
+	const std::string bit_name_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "s", "type": "uint16", "offset": 0,
+						"bits": [{"bit": 0, "name": "a"}, {"bit": 1, "name": "a"}]}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig bit_name;
+	require(bit_name.load_config(bit_name_path, error),
+			"bit 名重复配置加载阶段不应失败: " + error);
+	CompiledTags bit_name_tags;
+	require(!compile_tags(bit_name, bit_name_tags, error), "bit 名重复未被拒绝");
+	require(error.find("bit 名称重复") != std::string::npos,
+			"bit 名重复错误信息不符: " + error);
+	std::remove(bit_name_path.c_str());
+
+	const std::string bit_num_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "s", "type": "uint16", "offset": 0,
+						"bits": [{"bit": 3, "name": "a"}, {"bit": 3, "name": "b"}]}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig bit_num;
+	require(bit_num.load_config(bit_num_path, error),
+			"bit 号重复配置加载阶段不应失败: " + error);
+	CompiledTags bit_num_tags;
+	require(!compile_tags(bit_num, bit_num_tags, error), "bit 号重复未被拒绝");
+	require(error.find("bit 3 重复定义") != std::string::npos,
+			"bit 号重复错误信息不符: " + error);
+	std::remove(bit_num_path.c_str());
+
+	const std::string empty_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig empty;
+	require(empty.load_config(empty_path, error), "空名配置加载阶段不应失败: " + error);
+	CompiledTags empty_tags;
+	require(!compile_tags(empty, empty_tags, error), "空寄存器名未被拒绝");
+	require(error.find("缺少 name") != std::string::npos,
+			"空名错误信息不符: " + error);
+	std::remove(empty_path.c_str());
+}
+
+void test_formula_nonfinite_quality() {
+	RegisterConfig reg;
+	reg.type = RegValueType::Uint16;
+	reg.transform.type = TransformType::Formula;
+	reg.transform.expression = "1/x";
+	uint16_t words[2] = {0, 0};
+	PointValue point;
+	decode_register(reg, -1, words, point);
+	require(point.quality == Quality::Bad, "除零公式结果质量应为 Bad");
+	require_close(point.value, 0.0, 1e-9, "非法公式结果值应清零");
+	require_close(point.raw, 0.0, 1e-9, "raw 应保留寄存器原值");
+
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "x", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"formulas": [{
+			"name": "inv",
+			"expression": "1/x1",
+			"inputs": {"x1": "x"}
+		}]
+	})json");
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "除零公式配置加载失败: " + error);
+	CompiledTags compiled;
+	require(compile_tags(config, compiled, error), "除零公式点表编译失败: " + error);
+
+	SnapshotStore snap;
+	AcquisitionFrame frame;
+	frame.seq = 1;
+	frame.ts_ms = 1000;
+	frame.points.resize(1);
+	frame.points[0].value = 0.0;
+	frame.points[0].raw = 0.0;
+	frame.points[0].ts_ms = 1000;
+	frame.points[0].quality = Quality::Good;
+	snap.apply(frame);
+
+	evaluate_computed(compiled, snap);
+	const PointValue out = snap.get(compiled.computed[0].id);
+	require(out.quality == Quality::Bad, "计算点除零结果质量应为 Bad");
+	require_close(out.value, 0.0, 1e-9, "计算点除零结果值应清零");
+	std::remove(path.c_str());
+}
+
+void test_config_port_validation() {
+	std::string error;
+
+	const std::string empty_settings_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "127.0.0.1:1502",
+			"channels": [{"slave_id": 1, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig empty_settings;
+	require(!empty_settings.load_config(empty_settings_path, error),
+			"空 port_settings 未被拒绝");
+	std::remove(empty_settings_path.c_str());
+
+	const std::string bad_tcp_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "127.0.0.1:1582abc",
+			"port_settings": "tcp",
+			"channels": [{"slave_id": 1, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig bad_tcp;
+	require(!bad_tcp.load_config(bad_tcp_path, error), "TCP 非法地址未被拒绝");
+	require(error.find("TCP 地址非法") != std::string::npos,
+			"TCP 地址错误信息不符: " + error);
+	std::remove(bad_tcp_path.c_str());
+
+	const std::string fast_poll_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"poll_interval_ms": 10,
+			"channels": [{"slave_id": 1, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig fast_poll;
+	require(!fast_poll.load_config(fast_poll_path, error),
+			"poll_interval_ms < 50 未被拒绝");
+	require(error.find("poll_interval_ms") != std::string::npos,
+			"poll_interval_ms 错误信息不符: " + error);
+	std::remove(fast_poll_path.c_str());
+
+	const std::string big_slave_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{"slave_id": 300, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig big_slave;
+	require(!big_slave.load_config(big_slave_path, error), "slave_id=300 未被拒绝");
+	std::remove(big_slave_path.c_str());
+
+	const std::string bad_timeout_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"timeout_ms": 70000,
+			"channels": [{"slave_id": 1, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig bad_timeout;
+	require(!bad_timeout.load_config(bad_timeout_path, error),
+			"timeout_ms 超范围未被拒绝");
+	std::remove(bad_timeout_path.c_str());
+
+	const std::string bad_rtu_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "COM3",
+			"port_settings": "9600,8,X,1",
+			"channels": [{"slave_id": 1, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig bad_rtu;
+	require(!bad_rtu.load_config(bad_rtu_path, error), "非法 RTU 参数未被拒绝");
+	std::remove(bad_rtu_path.c_str());
+
+	const std::string rtu_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "p",
+			"port_name": "COM3",
+			"port_settings": "460800,8,n,1",
+			"timeout_ms": 2000,
+			"channels": [{"slave_id": 247, "blocks": []}]
+		}]
+	})json");
+	ModbusConfig rtu;
+	require(rtu.load_config(rtu_path, error), "合法 RTU 配置加载失败: " + error);
+	require(rtu.ports()[0].timeout_ms == 2000, "timeout_ms 解析错误");
+	std::remove(rtu_path.c_str());
+}
+
+void test_formula_cache_and_cascade() {
+	double r1 = 0.0;
+	double r2 = 0.0;
+	require(eval_formula("x1+x2", {{"x1", 1.0}, {"x2", 2.0}}, r1),
+			"缓存求值 1 失败");
+	require(eval_formula("x1+x2", {{"x1", 10.0}, {"x2", 20.0}}, r2),
+			"缓存求值 2 失败");
+	require_close(r1, 3.0, 1e-9, "缓存求值 1 结果错误");
+	require_close(r2, 30.0, 1e-9, "缓存复用后变量未更新");
+
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"formulas": [
+			{"name": "f1", "expression": "x1", "inputs": {"x1": "a"}},
+			{"name": "f2", "expression": "x1*2", "inputs": {"x1": "f1"}}
+		]
+	})json");
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "级联配置加载阶段不应失败: " + error);
+	CompiledTags compiled;
+	require(!compile_tags(config, compiled, error), "公式间级联未被拒绝");
+	require(error.find("不支持引用计算点") != std::string::npos,
+			"级联错误信息不符: " + error);
+	std::remove(path.c_str());
+}
+
 void run_test(const char* name, const std::function<void()>& test) {
 	try {
 		test();
@@ -1686,6 +2024,11 @@ int main() {
 		run_test("联动失败退避重试", test_linkage_failure_backoff);
 		run_test("API ctl power×nc 组合与幂等", test_api_ctl_power_nc_matrix);
 		run_test("SSE 首帧快照", test_api_sse_initial_snapshot);
+		run_test("block 地址越界校验", test_config_block_address_range);
+		run_test("点位命名唯一性校验", test_tag_name_conflicts);
+		run_test("公式结果非有限置 Bad", test_formula_nonfinite_quality);
+		run_test("端口连接参数校验", test_config_port_validation);
+		run_test("公式编译缓存与级联拒绝", test_formula_cache_and_cascade);
 		return 0;
 	} catch (...) {
 		return 1;

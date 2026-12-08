@@ -1,9 +1,68 @@
 #include "mathexpr.h"
 #include <iostream>
+#include <map>
+#include <memory>
+#include <mutex>
 #include "exprtk.hpp"
 #include "math_expr.h"
 
 static char expr_parser_error_buffer[1024] = {0};
+
+namespace {
+
+struct CachedExpression {
+	exprtk::symbol_table<double> symbol_table;
+	exprtk::expression<double>   expression;
+	std::vector<double>          slots;   // 与变量名序列一一对应的变量槽
+	bool                         valid = false;
+};
+
+std::mutex g_cache_mutex;
+std::map<std::string, std::shared_ptr<CachedExpression>> g_cache;
+
+std::string make_cache_key(const std::string& expr, const std::vector<expr_var_t>& vars) {
+	std::string key = expr;
+	key.push_back('\x01');
+	for (const auto& v : vars) {
+		key += v.name;
+		key.push_back('\x1f');
+	}
+	return key;
+}
+
+} // namespace
+
+double mathexpr::value_cached(const std::string expr, std::vector<expr_var_t> vars, bool& success)
+{
+	std::lock_guard<std::mutex> lock(g_cache_mutex);
+
+	const std::string key = make_cache_key(expr, vars);
+	auto it = g_cache.find(key);
+	if (it == g_cache.end()) {
+		typedef exprtk::parser<double> parser_t;
+		std::shared_ptr<CachedExpression> entry(new CachedExpression());
+		entry->slots.resize(vars.size(), 0.0);
+		for (size_t i = 0; i < vars.size(); ++i) {
+			entry->symbol_table.add_variable(vars[i].name, entry->slots[i]);
+		}
+		entry->expression.register_symbol_table(entry->symbol_table);
+		parser_t parser;
+		entry->valid = parser.compile(expr, entry->expression);
+		it = g_cache.emplace(key, std::move(entry)).first;
+	}
+
+	CachedExpression& entry = *it->second;
+	if (!entry.valid) {
+		success = false;
+		return -999999.0;
+	}
+	for (size_t i = 0; i < vars.size(); ++i) {
+		entry.slots[i] = vars[i].value;
+	}
+	success = true;
+	return entry.expression.value();
+}
+
 double mathexpr::value(const std::string expr, std::vector<expr_var_t> vars, bool& success)
 {
 	typedef exprtk::parser<double>       parser_t;
