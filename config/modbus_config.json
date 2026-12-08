@@ -212,48 +212,60 @@
         "do_no": 0,
         "name": "ac1",
         "label": "空调1",
-        "power_on": "last"
+        "power_on": "last",
+        "nc": false,
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "do_no": 1,
         "name": "ac2",
         "label": "空调2",
         "power_on": "last",
-        "confirm_di": 1
+        "nc": false,
+        "confirm": { "di": 1, "status": "on" },
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "do_no": 2,
         "name": "fan",
         "label": "排气扇",
-        "power_on": "off"
+        "power_on": "off",
+        "nc": false,
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "do_no": 3,
         "name": "light",
         "label": "照明",
-        "power_on": "last"
+        "power_on": "last",
+        "nc": false,
+        "status": { "1": "开启", "0": "关闭" }
       }
     ],
     "di_channels": [
       {
         "di_no": 0,
         "name": "ac1_run",
-        "label": "空调1运行反馈"
+        "label": "空调1运行反馈",
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "di_no": 1,
         "name": "ac2_run",
-        "label": "空调2运行反馈"
+        "label": "空调2运行反馈",
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "di_no": 2,
         "name": "fan_run",
-        "label": "排气扇运行反馈"
+        "label": "排气扇运行反馈",
+        "status": { "1": "运行", "0": "停止" }
       },
       {
         "di_no": 3,
         "name": "light_on",
-        "label": "照明状态反馈"
+        "label": "照明状态反馈",
+        "status": { "1": "开启", "0": "关闭" }
       }
     ]
   },

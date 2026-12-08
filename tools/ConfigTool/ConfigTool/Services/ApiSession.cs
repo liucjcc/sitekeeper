@@ -95,23 +95,24 @@ namespace ConfigTool.Services
             return request;
         }
 
-        /// <summary>发送 ctl 指令（cmd_id 每次新生成）。</summary>
+        /// <summary>发送 ctl 指令（cmd_id 每次新生成），请求与错误信息经 log 输出（为空时不输出）。</summary>
         /// <returns>形如 "200 {json}" 的应答；未连接或异常返回 null。</returns>
-        public async Task<string?> SendCtlAsync(int doNo, int value)
+        public async Task<string?> SendCtlAsync(int doNo, int value, Action<string>? log = null)
         {
             if (!_connected || _http == null)
             {
-                Notice?.Invoke("未连接，无法发送");
+                log?.Invoke("未连接，无法发送");
                 return null;
             }
             string cmdId = Guid.NewGuid().ToString("N");
+            string power = value != 0 ? "on" : "off";
             string json = JsonSerializer.Serialize(new Dictionary<string, object>
             {
                 ["cmd_id"] = cmdId,
                 ["do"] = doNo,
-                ["value"] = value,
+                ["power"] = power,
             });
-            Notice?.Invoke($">> POST /api/v1/ctl  do={doNo} value={value}  cmd_id={cmdId}");
+            log?.Invoke($">> POST /api/v1/ctl  do={doNo} power={power}  cmd_id={cmdId}");
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -123,12 +124,12 @@ namespace ConfigTool.Services
             }
             catch (OperationCanceledException)
             {
-                Notice?.Invoke("指令超时（10 秒）");
+                log?.Invoke("指令超时（10 秒）");
                 return null;
             }
             catch (Exception ex)
             {
-                Notice?.Invoke("发送失败：" + ex.Message);
+                log?.Invoke("发送失败：" + ex.Message);
                 return null;
             }
         }
@@ -160,16 +161,16 @@ namespace ConfigTool.Services
             }
         }
 
-        /// <summary>下载网关配置文件原文。</summary>
-        /// <returns>成功返回字节内容；失败返回 null（原因经 Notice 输出）。</returns>
-        public async Task<byte[]?> DownloadConfigAsync()
+        /// <summary>下载网关配置文件原文，请求与错误信息经 log 输出（为空时不输出）。</summary>
+        /// <returns>成功返回字节内容；失败返回 null。</returns>
+        public async Task<byte[]?> DownloadConfigAsync(Action<string>? log = null)
         {
             if (!_connected || _http == null)
             {
-                Notice?.Invoke("未连接，无法下载");
+                log?.Invoke("未连接，无法下载");
                 return null;
             }
-            Notice?.Invoke(">> GET /api/v1/config");
+            log?.Invoke(">> GET /api/v1/config");
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -178,36 +179,36 @@ namespace ConfigTool.Services
                 if (!response.IsSuccessStatusCode)
                 {
                     string error = await response.Content.ReadAsStringAsync(cts.Token);
-                    Notice?.Invoke($"下载失败：{(int)response.StatusCode} {error}");
+                    log?.Invoke($"下载失败：{(int)response.StatusCode} {error}");
                     return null;
                 }
                 byte[] bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
-                Notice?.Invoke($"<< config {bytes.Length} 字节");
+                log?.Invoke($"<< config {bytes.Length} 字节");
                 return bytes;
             }
             catch (OperationCanceledException)
             {
-                Notice?.Invoke("下载超时（10 秒）");
+                log?.Invoke("下载超时（10 秒）");
                 return null;
             }
             catch (Exception ex)
             {
-                Notice?.Invoke("下载失败：" + ex.Message);
+                log?.Invoke("下载失败：" + ex.Message);
                 return null;
             }
         }
 
-        /// <summary>上传配置文件（网关校验通过后保存，重启生效）。</summary>
+        /// <summary>上传配置文件（网关校验通过后保存，重启生效），请求与错误信息经 log 输出（为空时不输出）。</summary>
         /// <returns>形如 "200 {json}" 的应答；未连接或异常返回 null。</returns>
-        public async Task<string?> UploadConfigAsync(string json)
+        public async Task<string?> UploadConfigAsync(string json, Action<string>? log = null)
         {
             if (!_connected || _http == null)
             {
-                Notice?.Invoke("未连接，无法上传");
+                log?.Invoke("未连接，无法上传");
                 return null;
             }
             byte[] payload = new UTF8Encoding(false).GetBytes(json);
-            Notice?.Invoke($">> PUT /api/v1/config  [{payload.Length}字节]");
+            log?.Invoke($">> PUT /api/v1/config  [{payload.Length}字节]");
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -220,12 +221,12 @@ namespace ConfigTool.Services
             }
             catch (OperationCanceledException)
             {
-                Notice?.Invoke("上传超时（15 秒）");
+                log?.Invoke("上传超时（15 秒）");
                 return null;
             }
             catch (Exception ex)
             {
-                Notice?.Invoke("上传失败：" + ex.Message);
+                log?.Invoke("上传失败：" + ex.Message);
                 return null;
             }
         }
@@ -385,12 +386,18 @@ namespace ConfigTool.Services
 
         private static ControlChannel ParseChannel(JsonElement item, string noKey)
         {
-            return new ControlChannel
+            var ch = new ControlChannel
             {
                 No = item.TryGetProperty(noKey, out var n) ? n.GetInt32() : 0,
                 Name = item.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
                 Label = item.TryGetProperty("label", out var label) ? label.GetString() ?? "" : "",
             };
+            if (item.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.Object)
+            {
+                ch.OnText = status.TryGetProperty("on", out var on) ? on.GetString() ?? "" : "";
+                ch.OffText = status.TryGetProperty("off", out var off) ? off.GetString() ?? "" : "";
+            }
+            return ch;
         }
 
         private static AlarmEvent ParseAlarm(string body)
@@ -443,6 +450,8 @@ namespace ConfigTool.Services
         public int No { get; set; }
         public string Name { get; set; } = "";
         public string Label { get; set; } = "";
+        public string OnText { get; set; } = "";
+        public string OffText { get; set; } = "";
 
         /// <summary>显示名：优先 label，回退 name。</summary>
         public string Display => Label.Length > 0 ? Label : Name;

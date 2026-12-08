@@ -65,7 +65,8 @@ namespace ConfigTool.Views
             }
             foreach (ControlChannel ch in info.Di)
             {
-                _diCards.Add(new IoCard(ch.No, $"DI{ch.No} {ch.Display}".TrimEnd(), "-"));
+                _diCards.Add(new IoCard(ch.No, $"DI{ch.No} {ch.Display}".TrimEnd(), "-",
+                    ch.OnText, ch.OffText));
             }
             bool hasControl = info.Model.Length > 0 || info.Do.Count > 0 || info.Di.Count > 0;
             if (_diCards.Count == 0 && hasControl)
@@ -89,7 +90,7 @@ namespace ConfigTool.Views
                 }
                 foreach (IoCard card in _diCards)
                 {
-                    if (card.No < 8) card.StateText = frame.Di[card.No] ? "1" : "0";
+                    if (card.No < 8) card.SetValue(frame.Di[card.No]);
                 }
             });
         }
@@ -102,16 +103,8 @@ namespace ConfigTool.Views
         {
             if (_busy) return;
             _busy = true;
-            AppendCtlLog($">> ctl do={doNo} value={value}");
-            string? receipt = await _api.SendCtlAsync(doNo, value);
-            if (receipt == null)
-            {
-                AppendCtlLog("<< 无回执（未连接或超时）");
-            }
-            else
-            {
-                AppendCtlLog($"<< {receipt}");
-            }
+            string? receipt = await _api.SendCtlAsync(doNo, value, AppendCtlLog);
+            if (receipt != null) AppendCtlLog($"<< {receipt}");
             _busy = false;
         }
 
@@ -137,7 +130,8 @@ namespace ConfigTool.Views
         {
             if (message.StartsWith(">>")) return LogCommandBrush;
             if (message.Contains("\"Status\":\"done\"") || message.Contains("成功")) return LogOkBrush;
-            if (message.Contains("失败") || message.Contains("无回执") || message.Contains("\"Status\":\"error\""))
+            if (message.Contains("失败") || message.Contains("超时") || message.Contains("未连接")
+                || message.Contains("\"Status\":\"error\""))
                 return LogErrorBrush;
             return LogInfoBrush;
         }

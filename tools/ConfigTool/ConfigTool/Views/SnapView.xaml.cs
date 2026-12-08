@@ -63,7 +63,8 @@ namespace ConfigTool.Views
             }
             foreach (ControlChannel ch in info.Di)
             {
-                _diCards.Add(new IoCard(ch.No, $"DI{ch.No} {ch.Display}".TrimEnd(), "-"));
+                _diCards.Add(new IoCard(ch.No, $"DI{ch.No} {ch.Display}".TrimEnd(), "-",
+                    ch.OnText, ch.OffText));
             }
             if (_doCards.Count == 0)
             {
@@ -108,11 +109,11 @@ namespace ConfigTool.Views
             if (!frame.HasControl) return;
             foreach (IoCard card in _doCards)
             {
-                if (card.No < 8) card.StateText = frame.Do[card.No] ? "1" : "0";
+                if (card.No < 8) card.SetValue(frame.Do[card.No]);
             }
             foreach (IoCard card in _diCards)
             {
-                if (card.No < 8) card.StateText = frame.Di[card.No] ? "1" : "0";
+                if (card.No < 8) card.SetValue(frame.Di[card.No]);
             }
         }
 
@@ -180,15 +181,20 @@ namespace ConfigTool.Views
     {
         private string _stateText;
 
-        public IoCard(int no, string title, string stateText)
+        public IoCard(int no, string title, string stateText,
+                      string onText = "", string offText = "")
         {
             No = no;
             Title = title;
             _stateText = stateText;
+            OnText = onText;
+            OffText = offText;
         }
 
         public int No { get; }
         public string Title { get; }
+        public string OnText { get; }
+        public string OffText { get; }
 
         public string StateText
         {
@@ -198,6 +204,14 @@ namespace ConfigTool.Views
                 _stateText = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StateText)));
             }
+        }
+
+        /// <summary>按值 1/0 设置状态文本，未配置文本时回退显示 1/0。</summary>
+        public void SetValue(bool value)
+        {
+            StateText = value
+                ? (OnText.Length > 0 ? OnText : "1")
+                : (OffText.Length > 0 ? OffText : "0");
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

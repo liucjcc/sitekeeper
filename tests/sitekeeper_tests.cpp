@@ -5,17 +5,21 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <modbus.h>
+#include <nlohmann/json.hpp>
 
 #include "alarm/AlarmEvaluator.h"
+#include "api/ApiServer.h"
 #include "bus/Decode.h"
 #include "bus/Formula.h"
 #include "control/ControlLoop.h"
+#include "cpp-httplib/httplib.h"
 #include "snap/ComputedEvaluator.h"
 #include "snap/SnapshotStore.h"
 #include "tag/TagCompiler.h"
@@ -480,8 +484,20 @@ void test_control_not_running_and_connection_failure() {
 
 class ModbusTestServer {
 public:
-	explicit ModbusTestServer(int port, const std::vector<uint8_t>& coils = std::vector<uint8_t>())
-		: port_(port), coils_(coils), running_(false) {}
+	enum class DiMode {
+		Static,          // 始终使用 dis 预设值（默认全 0）
+		FollowDo,        // 每次回复后 DI 跟随 DO
+		FollowInverted,  // 每次回复后 DI 取 DO 的反
+		FollowAfter,     // 前 follow_after 次回复后开始跟随 DO
+		CloseAfterWrite  // 写入线圈值 1 并回复后关闭连接（模拟其后读失败）
+	};
+
+	explicit ModbusTestServer(int port, const std::vector<uint8_t>& coils = {},
+	                          DiMode di_mode = DiMode::Static,
+	                          const std::vector<uint8_t>& dis = {},
+	                          int follow_after = 0)
+		: port_(port), coils_(coils), di_mode_(di_mode), dis_(dis),
+		  follow_after_(follow_after), running_(false) {}
 
 	void start() {
 		thread_ = std::thread(&ModbusTestServer::run, this);
@@ -502,15 +518,38 @@ private:
 		for (std::size_t i = 0; i < coils_.size() && i < 16; ++i) {
 			mapping->tab_bits[i] = coils_[i];
 		}
+		for (std::size_t i = 0; i < dis_.size() && i < 16; ++i) {
+			mapping->tab_input_bits[i] = dis_[i];
+		}
 		int socket = modbus_tcp_listen(ctx, 1);
 		if (socket < 0) { modbus_mapping_free(mapping); modbus_free(ctx); return; }
 		running_ = true;
 		if (modbus_tcp_accept(ctx, &socket) >= 0) {
 			uint8_t query[MODBUS_TCP_MAX_ADU_LENGTH];
+			long replies = 0;
 			while (true) {
 				int size = modbus_receive(ctx, query);
 				if (size <= 0) break;
+				const uint8_t fc = (size > 7) ? query[7] : 0;
+				const int write_value = (size > 11) ? ((query[10] << 8) | query[11]) : 0;
 				if (modbus_reply(ctx, query, size, mapping) < 0) break;
+				++replies;
+				const bool follow =
+					di_mode_ == DiMode::FollowDo ||
+					di_mode_ == DiMode::FollowInverted ||
+					(di_mode_ == DiMode::FollowAfter && follow_after_ > 0 &&
+					 replies >= follow_after_);
+				if (follow) {
+					for (int i = 0; i < 8; ++i) {
+						mapping->tab_input_bits[i] =
+							di_mode_ == DiMode::FollowInverted
+								? (mapping->tab_bits[i] ? 0 : 1)
+								: mapping->tab_bits[i];
+					}
+				}
+				if (di_mode_ == DiMode::CloseAfterWrite && fc == 0x05 && write_value != 0) {
+					break;
+				}
 			}
 		}
 		modbus_close(ctx);
@@ -519,10 +558,29 @@ private:
 	}
 
 	int port_;
-	const std::vector<uint8_t> coils_;
+	std::vector<uint8_t> coils_;
+	DiMode di_mode_;
+	std::vector<uint8_t> dis_;
+	int follow_after_;
 	std::atomic<bool> running_;
 	std::thread thread_;
 };
+
+ControlConfig make_tcp_control(int port) {
+	ControlConfig config;
+	config.slave_id = 1;
+	config.port_name = "127.0.0.1:" + std::to_string(port);
+	config.port_settings = "tcp";
+	config.confirm_poll_interval_ms = 10;
+	return config;
+}
+
+std::string read_text_file(const std::string& path) {
+	std::ifstream in(path.c_str());
+	std::ostringstream text;
+	text << in.rdbuf();
+	return text.str();
+}
 
 void test_control_di_confirm_timeout() {
 	const int port = 16548;
@@ -623,6 +681,459 @@ void test_power_on_last_restore() {
 	std::remove(state_path.c_str());
 }
 
+void test_control_execute_matrix() {
+	const int port = 16551;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::FollowDo);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch0;                       // 无反馈
+	ch0.do_no = 0;
+	config.do_channels.push_back(ch0);
+	DOChannelConfig ch1;                       // 反馈 on：吸合期望 DI=1
+	ch1.do_no = 1;
+	ch1.confirm_di = 1;
+	ch1.confirm_value = 1;
+	ch1.confirm_timeout_ms = 300;
+	config.do_channels.push_back(ch1);
+
+	const std::string state_path = "sitekeeper_do_state_matrix.txt";
+	std::remove(state_path.c_str());
+
+	ControlLoop loop;
+	loop.set_state_path(state_path);
+	std::string error;
+	require(loop.start(config, error), "执行矩阵连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 0;
+	request.target = true;                     // 无反馈：开
+	ControlResult result = loop.execute(request);
+	require(result.ok && result.err_code == ControlError::None && result.actual_di == -1,
+			"无反馈通道开失败");
+	require(loop.do_state(0).quality == Quality::Good && loop.do_state(0).value,
+			"无反馈通道 DO 缓存未更新");
+	request.target = false;                    // 无反馈：关
+	result = loop.execute(request);
+	require(result.ok && !loop.do_state(0).value, "无反馈通道关失败");
+
+	request.do_no = 7;                         // 未配置通道
+	result = loop.execute(request);
+	require(!result.ok && result.err_code == ControlError::NoChannel,
+			"未配置通道未返回 NoChannel");
+
+	request.do_no = 1;
+	request.target = true;                     // 反馈 on：开
+	result = loop.execute(request);
+	require(result.ok && result.actual_di == 1, "反馈通道开确认失败");
+	require(loop.do_state(1).quality == Quality::Good && loop.do_state(1).value,
+			"反馈通道 DO 缓存未更新");
+	require(read_text_file(state_path).find("1=1") != std::string::npos,
+			"DO 开状态未落盘");
+	request.target = false;                    // 反馈 on：关（期望反值 0）
+	result = loop.execute(request);
+	require(result.ok && result.actual_di == 0, "反馈通道关确认失败");
+	require(read_text_file(state_path).find("1=0") != std::string::npos,
+			"DO 关状态未落盘");
+
+	loop.stop();
+	server.join();
+	std::remove(state_path.c_str());
+}
+
+void test_control_confirm_status_off() {
+	const int port = 16552;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::FollowInverted);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;                        // status=off：吸合期望 DI=0，断开期望 DI=1
+	ch.do_no = 2;
+	ch.confirm_di = 2;
+	ch.confirm_value = 0;
+	ch.confirm_timeout_ms = 300;
+	config.do_channels.push_back(ch);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "反相反馈连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 2;
+	request.target = true;
+	ControlResult result = loop.execute(request);
+	require(result.ok && result.actual_di == 0, "status=off 通道开确认失败");
+	request.target = false;
+	result = loop.execute(request);
+	require(result.ok && result.actual_di == 1, "status=off 通道关确认失败");
+
+	loop.stop();
+	server.join();
+}
+
+void test_control_feedback_already_satisfied() {
+	const int port = 16553;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::Static, {1});
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;
+	ch.do_no = 0;
+	ch.confirm_di = 0;
+	ch.confirm_value = 1;
+	ch.confirm_timeout_ms = 300;
+	config.do_channels.push_back(ch);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "已满足反馈连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 0;
+	request.target = true;
+	ControlResult result = loop.execute(request);
+	require(result.ok && result.actual_di == 1, "反馈已满足时应立即成功");
+
+	loop.stop();
+	server.join();
+}
+
+void test_control_di_read_failed() {
+	const int port = 16554;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::CloseAfterWrite);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;                        // 上电恢复写 0 不触发断连，开命令写 1 后断连
+	ch.do_no = 5;
+	ch.confirm_di = 5;
+	ch.confirm_value = 1;
+	ch.confirm_timeout_ms = 100;
+	config.do_channels.push_back(ch);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "读失败场景连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 5;
+	request.target = true;
+	ControlResult result = loop.execute(request);
+	require(!result.ok && result.err_code == ControlError::DiReadFailed,
+			"从站断连未返回 DiReadFailed");
+
+	loop.stop();
+	server.join();
+}
+
+void test_control_delayed_confirm() {
+	const int port = 16555;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::FollowAfter, {}, 3);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;
+	ch.do_no = 4;
+	ch.confirm_di = 4;
+	ch.confirm_value = 1;
+	ch.confirm_timeout_ms = 500;
+	config.do_channels.push_back(ch);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "延迟确认连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 4;
+	request.target = true;
+	ControlResult result = loop.execute(request);
+	require(result.ok && result.actual_di == 1, "延迟到达的反馈未确认成功");
+
+	loop.stop();
+	server.join();
+}
+
+void test_control_model_4ch() {
+	const int port = 16556;
+	ModbusTestServer server(port);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	config.model = "ZQWL-IO-CN1R4";
+	DOChannelConfig ch3;
+	ch3.do_no = 3;
+	config.do_channels.push_back(ch3);
+	DOChannelConfig ch4;
+	ch4.do_no = 4;
+	config.do_channels.push_back(ch4);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "4 路型号连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 3;
+	request.target = true;
+	ControlResult result = loop.execute(request);
+	require(result.ok && loop.do_state(3).value, "4 路型号 DO3 操作失败");
+
+	request.do_no = 4;
+	result = loop.execute(request);
+	require(!result.ok && result.err_code == ControlError::DoWriteFailed,
+			"4 路型号 DO4 越界未返回 DoWriteFailed");
+
+	loop.poll_di();
+	require(loop.di(3).quality == Quality::Good, "4 路型号 DI 读回失败");
+
+	loop.stop();
+	server.join();
+}
+
+void test_control_config_nc_and_confirm() {
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1503",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [
+				{"do_no": 0, "name": "fan", "nc": true, "power_on": "on",
+				 "status": {"1": "运行", "0": "停止"}},
+				{"do_no": 1, "name": "pump", "confirm": {"di": 2, "status": "off"}}
+			],
+			"di_channels": [{"di_no": 2, "name": "fb"}]
+		}
+	})json");
+
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "含 nc 的控制配置加载失败: " + error);
+	require(config.has_control(), "control 节未识别");
+	const ControlConfig& ctl = config.control();
+	require(ctl.do_channels.size() == 2, "DO 通道数量错误");
+	require(ctl.do_channels[0].nc && ctl.do_channels[0].power_on == "on",
+			"nc / power_on 解析错误");
+	require(ctl.do_channels[0].on_text == "运行" && ctl.do_channels[0].off_text == "停止",
+			"DO status 文本解析错误");
+	require(!ctl.do_channels[1].nc, "nc 缺省值应为 false");
+	require(ctl.do_channels[1].confirm_di == 2 && ctl.do_channels[1].confirm_value == 0,
+			"confirm 对象解析错误");
+	std::remove(path.c_str());
+
+	const std::string bad_status = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1503",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [{"do_no": 0, "confirm": {"di": 0, "status": "bad"}}],
+			"di_channels": [{"di_no": 0}]
+		}
+	})json");
+	ModbusConfig bad_status_config;
+	require(!bad_status_config.load_config(bad_status, error),
+			"confirm.status 非法未被拒绝");
+	std::remove(bad_status.c_str());
+
+	const std::string bad_di = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1503",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [{"do_no": 0, "confirm": {"di": 3, "status": "on"}}],
+			"di_channels": [{"di_no": 0}]
+		}
+	})json");
+	ModbusConfig bad_di_config;
+	require(!bad_di_config.load_config(bad_di, error),
+			"confirm.di 未在 di_channels 定义未被拒绝");
+	std::remove(bad_di.c_str());
+}
+
+void test_api_ctl_power_nc_matrix() {
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1503",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [
+				{"do_no": 0, "name": "d0"},
+				{"do_no": 1, "name": "d1", "nc": true}
+			]
+		}
+	})json");
+
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "API 测试配置加载失败: " + error);
+	CompiledTags compiled;
+	require(compile_tags(config, compiled, error), "API 测试点表编译失败: " + error);
+
+	struct CtlCall { int do_no; bool target; };
+	std::vector<CtlCall> calls;
+	ApiConfig api_config;
+	api_config.port = 16557;
+
+	ApiServer api;
+	require(api.start(api_config, compiled, config,
+			[] { return std::vector<PointValue>(); },
+			[&calls](const ControlRequest& request) {
+				calls.push_back(CtlCall{request.do_no, request.target});
+				ControlResult result;
+				result.ok = true;
+				return result;
+			},
+			nullptr, path, error), "API 启动失败: " + error);
+
+	httplib::Client client("127.0.0.1", api_config.port);
+	client.set_connection_timeout(2, 0);
+	client.set_read_timeout(2, 0);
+
+	auto post = [&client](const std::string& body) {
+		return client.Post("/api/v1/ctl", body, "application/json");
+	};
+
+	auto response = post(R"({"cmd_id":"m1","do":0,"power":"on"})");
+	require(response && response->status == 200, "ctl do0 on 请求失败");
+	const std::string m1_body = response->body;
+	require(calls.size() == 1 && calls[0].do_no == 0 && calls[0].target,
+			"nc=false 时 power=on 应写线圈 1");
+	require(nlohmann::json::parse(m1_body)["Status"] == "done", "ctl 回执状态错误");
+
+	response = post(R"({"cmd_id":"m2","do":0,"power":"off"})");
+	require(response && response->status == 200, "ctl do0 off 请求失败");
+	require(calls.size() == 2 && calls[1].do_no == 0 && !calls[1].target,
+			"nc=false 时 power=off 应写线圈 0");
+
+	response = post(R"({"cmd_id":"m3","do":1,"power":"on"})");
+	require(response && response->status == 200, "ctl do1 on 请求失败");
+	require(calls.size() == 3 && calls[2].do_no == 1 && !calls[2].target,
+			"nc=true 时 power=on 应写线圈 0");
+
+	response = post(R"({"cmd_id":"m4","do":1,"power":"off"})");
+	require(response && response->status == 200, "ctl do1 off 请求失败");
+	require(calls.size() == 4 && calls[3].do_no == 1 && calls[3].target,
+			"nc=true 时 power=off 应写线圈 1");
+
+	response = post(R"({"cmd_id":"m1","do":0,"power":"on"})");
+	require(response && response->status == 200 && response->body == m1_body,
+			"同 cmd_id 同参数未返回缓存回执");
+	require(calls.size() == 4, "幂等重发触发了重复执行");
+
+	response = post(R"({"cmd_id":"m1","do":0,"power":"off"})");
+	require(response && response->status == 409, "同 cmd_id 异参数未返回 409");
+
+	response = post(R"({"cmd_id":"x1","do":0,"power":"1"})");
+	require(response && response->status == 400, "非法 power 未返回 400");
+	response = post(R"({"cmd_id":"x2","do":8,"power":"on"})");
+	require(response && response->status == 400, "越界 do 未返回 400");
+	response = post(R"({"do":0,"power":"on"})");
+	require(response && response->status == 400, "缺失 cmd_id 未返回 400");
+	require(calls.size() == 4, "非法请求不应执行");
+
+	api.stop();
+	std::remove(path.c_str());
+
+	// 无执行器（控制未运行）→ 503
+	const std::string path2 = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig config2;
+	require(config2.load_config(path2, error), "无控制配置加载失败: " + error);
+	CompiledTags compiled2;
+	require(compile_tags(config2, compiled2, error), "无控制点表编译失败: " + error);
+
+	ApiConfig api_config2;
+	api_config2.port = 16558;
+	ApiServer api2;
+	require(api2.start(api_config2, compiled2, config2,
+			[] { return std::vector<PointValue>(); },
+			ApiServer::Executor(), nullptr, path2, error), "API2 启动失败: " + error);
+
+	httplib::Client client2("127.0.0.1", api_config2.port);
+	client2.set_connection_timeout(2, 0);
+	client2.set_read_timeout(2, 0);
+	auto response2 = client2.Post("/api/v1/ctl",
+			R"({"cmd_id":"n1","do":0,"power":"on"})", "application/json");
+	require(response2 && response2->status == 503, "控制未运行未返回 503");
+	require(response2->body.find("control not running") != std::string::npos,
+			"控制未运行错误文案错误");
+
+	api2.stop();
+	std::remove(path2.c_str());
+}
+
 void run_test(const char* name, const std::function<void()>& test) {
 	try {
 		test();
@@ -646,6 +1157,14 @@ int main() {
 		run_test("DI 确认超时", test_control_di_confirm_timeout);
 		run_test("DO 状态周期回读", test_do_poll_reads_coils);
 		run_test("上电恢复策略", test_power_on_last_restore);
+		run_test("控制执行组合矩阵", test_control_execute_matrix);
+		run_test("确认状态反相（status=off）", test_control_confirm_status_off);
+		run_test("反馈已满足立即成功", test_control_feedback_already_satisfied);
+		run_test("DI 读取失败", test_control_di_read_failed);
+		run_test("DI 延迟到达确认", test_control_delayed_confirm);
+		run_test("4 路型号通道边界", test_control_model_4ch);
+		run_test("控制配置 nc/confirm 解析", test_control_config_nc_and_confirm);
+		run_test("API ctl power×nc 组合与幂等", test_api_ctl_power_nc_matrix);
 		return 0;
 	} catch (...) {
 		return 1;

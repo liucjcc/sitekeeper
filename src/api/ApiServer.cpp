@@ -453,31 +453,32 @@ void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) 
     json body;
     std::string cmd_id;
     int do_no = -1;
-    int value = -1;
+    std::string power;
     try {
         body = json::parse(req.body);
         if (!body.is_object() || !body.contains("cmd_id") ||
             !body["cmd_id"].is_string() || !body.contains("do") ||
-            !body["do"].is_number_integer() || !body.contains("value") ||
-            !body["value"].is_number_integer()) {
+            !body["do"].is_number_integer() || !body.contains("power") ||
+            !body["power"].is_string()) {
             set_json(res, error_body("invalid param"), 400);
             return;
         }
         cmd_id = body["cmd_id"].get<std::string>();
         do_no = body["do"].get<int>();
-        value = body["value"].get<int>();
+        power = body["power"].get<std::string>();
     } catch (const std::exception&) {
         set_json(res, error_body("invalid param"), 400);
         return;
     }
     if (cmd_id.empty() || cmd_id.size() > 64 ||
-        do_no < 0 || do_no >= ControlLoop::kIoCount || (value != 0 && value != 1)) {
+        do_no < 0 || do_no >= ControlLoop::kIoCount ||
+        (power != "on" && power != "off")) {
         set_json(res, error_body("invalid param"), 400);
         return;
     }
 
     const std::string signature =
-        "do=" + std::to_string(do_no) + "&value=" + std::to_string(value);
+        "do=" + std::to_string(do_no) + "&power=" + power;
 
     // 幂等查重：同 id 同参数重发缓存回执；同 id 不同参数报冲突
     {
@@ -509,12 +510,21 @@ void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) 
 
     ControlRequest request;
     request.do_no = static_cast<uint8_t>(do_no);
-    request.target = (value != 0);
+    bool nc = false;
+    if (config_ != nullptr && config_->has_control()) {
+        for (const auto& ch : config_->control().do_channels) {
+            if (ch.do_no == do_no) {
+                nc = ch.nc;
+                break;
+            }
+        }
+    }
+    request.target = ((power == "on") != nc);  // 逻辑开 XOR nc → 物理线圈值
     const ControlResult result = executor_(request);
 
     json result_body;
     result_body["do"] = do_no;
-    result_body["value"] = value;
+    result_body["power"] = power;
     if (result.actual_di >= 0) result_body["actual_di"] = result.actual_di;
 
     json receipt;
@@ -663,6 +673,10 @@ std::string ApiServer::build_control_json() const {
             item["name"] = ch.name;
             item["label"] = ch.label;
             item["power_on"] = ch.power_on;
+            json status;
+            status["1"] = ch.on_text;
+            status["0"] = ch.off_text;
+            item["status"] = std::move(status);
             do_list.push_back(std::move(item));
         }
         for (const auto& ch : control_cfg->di_channels) {
@@ -670,6 +684,10 @@ std::string ApiServer::build_control_json() const {
             item["di_no"] = ch.di_no;
             item["name"] = ch.name;
             item["label"] = ch.label;
+            json status;
+            status["1"] = ch.on_text;
+            status["0"] = ch.off_text;
+            item["status"] = std::move(status);
             di_list.push_back(std::move(item));
         }
     }

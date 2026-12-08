@@ -17,11 +17,11 @@ namespace ConfigTool
 
         private readonly ApiSession _api = new();
         private readonly List<string> _hosts = new();
-        private ConsoleWindow? _consoleWindow;
 
         private SnapView? _snapView;
         private ControlView? _controlView;
         private ConfigView? _configView;
+        private ConsoleView? _consoleView;
 
         public MainWindow()
         {
@@ -62,11 +62,13 @@ namespace ConfigTool
                 SetConnected(connected);
                 if (connected)
                 {
-                    _ = EnsureConsoleWindow().AutoConnectAsync();
+                    string host = HostCombo.Text.Trim();
+                    if (host.Length == 0) host = "127.0.0.1";
+                    _ = EnsureConsoleView().AutoConnectAsync(host);
                 }
                 else
                 {
-                    _consoleWindow?.DisconnectSession("API 已断开");
+                    _consoleView?.DisconnectSession("API 已断开");
                 }
             });
         }
@@ -131,30 +133,24 @@ namespace ConfigTool
                     MainContent.Content = _controlView;
                     break;
                 case 2:
-                    _configView ??= new ConfigView(_api);
-                    MainContent.Content = _configView;
+                    MainContent.Content = EnsureConfigView();
+                    break;
+                case 3:
+                    MainContent.Content = EnsureConsoleView();
                     break;
             }
         }
 
-        private ConsoleWindow EnsureConsoleWindow()
+        private ConfigView EnsureConfigView()
         {
-            if (_consoleWindow == null)
-            {
-                string host = HostCombo.Text.Trim();
-                if (host.Length == 0) host = "127.0.0.1";
-                _consoleWindow = new ConsoleWindow(_api, host) { Owner = this };
-            }
-            return _consoleWindow;
+            _configView ??= new ConfigView(_api);
+            return _configView;
         }
 
-        private void Console_Click(object sender, RoutedEventArgs e)
+        private ConsoleView EnsureConsoleView()
         {
-            string host = HostCombo.Text.Trim();
-            if (host.Length == 0) host = "127.0.0.1";
-            ConsoleWindow console = EnsureConsoleWindow();
-            console.UpdateHost(host);
-            console.ShowAndActivate();
+            _consoleView ??= new ConsoleView(_api);
+            return _consoleView;
         }
 
         private void LoadHosts()
@@ -204,7 +200,7 @@ namespace ConfigTool
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            _consoleWindow?.CloseForApp();
+            _consoleView?.DisconnectSession("窗口关闭");
             _api.Disconnect("窗口关闭");
         }
     }

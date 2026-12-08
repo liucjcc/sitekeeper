@@ -47,7 +47,8 @@ class DataSink;
 //   GET  /api/v1/stream       SSE 流：event: snap（连接即发 + 周期推送），
 //                             event: alarm（告警等级变化实时推送；新连接先补发最近 64 条）；
 //                             15s 无数据发 ": ping" 注释帧；并发数受 max_clients 限制
-//   POST /api/v1/ctl          body {"cmd_id","do","value"}：同步执行后回 done/error 回执；
+//   POST /api/v1/ctl          body {"cmd_id","do","power"}：power 取 "on"/"off"，
+//                             同步执行后回 done/error 回执；
 //                             cmd_id 必填（作幂等键：最近 64 条 / TTL 10 分钟，
 //                             同 id 同参数直接重发缓存回执，同 id 不同参数回 id conflict）
 //   GET  /api/v1/ctl/{cmd_id} 查询缓存回执（无则 404）
@@ -119,7 +120,7 @@ private:
 
     /**
      * @brief POST /api/v1/ctl：解析、幂等查重、忙锁、同步执行并回执。
-     * @param[in]  req 请求（body 为 {"cmd_id","do","value"}）。
+     * @param[in]  req 请求（body 为 {"cmd_id","do","power"}，power 取 "on"/"off"）。
      * @param[out] res 响应（done/error 回执或错误体）。
      */
     void handle_ctl(const httplib::Request& req, httplib::Response& res);

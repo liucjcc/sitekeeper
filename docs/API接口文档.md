@@ -82,11 +82,14 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
   "model": "ZQWL-IO-CN1R4",
   "timestamp": 1796663304096,
   "do": [
-    { "do_no": 0, "name": "ac1", "label": "空调1", "power_on": "last" },
-    { "do_no": 2, "name": "fan", "label": "排气扇", "power_on": "off" }
+    { "do_no": 0, "name": "ac1", "label": "空调1", "power_on": "last",
+      "status": { "1": "运行", "0": "停止" } },
+    { "do_no": 2, "name": "fan", "label": "排气扇", "power_on": "off",
+      "status": { "1": "运行", "0": "停止" } }
   ],
   "di": [
-    { "di_no": 4, "name": "door_magnet", "label": "门磁" }
+    { "di_no": 4, "name": "door_magnet", "label": "门磁",
+      "status": { "1": "开门", "0": "关门" } }
   ]
 }
 ```
@@ -96,6 +99,7 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 | model | 模块型号；空串 = 默认 8 路设备；`ZQWL-IO-CN1R4` = 4 路 |
 | do[] / di[] | 仅列出配置中定义过的通道；`do_no`/`di_no` 即路号索引（0 起） |
 | name / label | 英文标识 / 中文显示名（label 可空，显示时回退 name） |
+| status | DO/DI 通道状态显示文本（`"1"` = 值 1，`"0"` = 值 0；可空，显示回退 1/0） |
 | power_on | 该路上电恢复策略：`off`（默认断开）/ `on`（闭合）/ `last`（恢复断电前状态，网关落盘记忆） |
 
 无 `control` 配置节时返回 `{"model":"","do":[],"di":[],...}`（200）。控制未运行时本接口**仍可查询**（元数据与运行状态无关）。
@@ -301,14 +305,14 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 ### 10.1 请求
 
 ```json
-{ "cmd_id": "6f1c2ab34d5e4f009a1b2c3d4e5f6789", "do": 2, "value": 1 }
+{ "cmd_id": "6f1c2ab34d5e4f009a1b2c3d4e5f6789", "do": 2, "power": "on" }
 ```
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
 | cmd_id | 是 | 发送方生成的幂等键（≤64 字符，推荐 UUID），原样带回 |
 | do | 是 | DO 路号 0~7 |
-| value | 是 | 1 = 合闸 / 0 = 断开 |
+| power | 是 | `"on"` = 设备开 / `"off"` = 设备关（继电器实际动作受通道 `nc` 配置影响） |
 
 ### 10.2 成功回执（HTTP 200）
 
@@ -317,7 +321,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
   "CommandId": "6f1c2ab34d5e4f009a1b2c3d4e5f6789",
   "Status": "done",
   "Message": "ok",
-  "Result": { "do": 2, "value": 1, "actual_di": 1 },
+  "Result": { "do": 2, "power": "on", "actual_di": 1 },
   "Timestamp": 1796662587496
 }
 ```
@@ -402,10 +406,10 @@ curl http://192.168.1.157:9100/api/v1/sys
 # 订阅推送（Ctrl+C 结束）
 curl -N http://192.168.1.157:9100/api/v1/stream
 
-# 开 DO2
+# 开 DO2（设备开）
 curl -X POST http://192.168.1.157:9100/api/v1/ctl \
      -H "Content-Type: application/json" \
-     -d '{"cmd_id":"test-001","do":2,"value":1}'
+     -d '{"cmd_id":"test-001","do":2,"power":"on"}'
 
 # 查询回执
 curl http://192.168.1.157:9100/api/v1/ctl/test-001

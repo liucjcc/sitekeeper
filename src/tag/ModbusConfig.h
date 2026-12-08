@@ -22,7 +22,11 @@
 //   control  model(""：默认 8 路；ZQWL-IO-CN1R4 = 4 路)
 //            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
 //   DO 通道  power_on("off"：上电恢复 off/on/last)
-//            confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
+//            nc(false：常闭反相，逻辑开 = 写线圈 0，仅 API power 换算)
+//            status{"1","0"}（值 1/0 的显示文本，可空）
+//            confirm{di,status}（反馈 DI 路号与 DO 开时期的期望状态 on/off；
+//            可省略 = 无反馈）  confirm_timeout_ms(5000)
+//   DI 通道  status{"1","0"}（值 1/0 的显示文本，可空）
 //   formulas 边缘计算公式：name / expression / inputs 必填，
 //            label / unit / decimals(2) 可选；inputs 把变量名映射到点位名
 //

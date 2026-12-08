@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    const std::string requested = argc > 1 ? argv[1] : "config/modbus_config_demo.json";
+    const std::string requested = argc > 1 ? argv[1] : "config/modbus_config.json";
     const std::string config_path = resolve_config_path(requested);
     if (config_path.empty()) {
         std::cout << "找不到配置文件: " << requested

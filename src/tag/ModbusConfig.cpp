@@ -277,9 +277,29 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
                 error = where + ": power_on 须为 off/on/last";
                 return false;
             }
-            dc.confirm_di = jd.value("confirm_di", -1);
-            dc.confirm_value = jd.value("confirm_value", 1);
+            dc.nc = jd.value("nc", false);
+            if (jd.contains("confirm")) {
+                const auto& jc_confirm = jd["confirm"];
+                if (!jc_confirm.is_object() || !jc_confirm.contains("di") ||
+                    !jc_confirm["di"].is_number_integer() || !jc_confirm.contains("status") ||
+                    !jc_confirm["status"].is_string()) {
+                    error = where + ": confirm 须为 {\"di\":<路号>,\"status\":\"on|off\"}";
+                    return false;
+                }
+                const std::string confirm_status =
+                    jc_confirm["status"].get<std::string>();
+                if (confirm_status != "on" && confirm_status != "off") {
+                    error = where + ": confirm.status 须为 on/off";
+                    return false;
+                }
+                dc.confirm_di = jc_confirm["di"].get<int>();
+                dc.confirm_value = (confirm_status == "on") ? 1 : 0;
+            }
             dc.confirm_timeout_ms = jd.value("confirm_timeout_ms", 5000);
+            if (jd.contains("status") && jd["status"].is_object()) {
+                dc.on_text = jd["status"].value("1", std::string());
+                dc.off_text = jd["status"].value("0", std::string());
+            }
             out.do_channels.push_back(dc);
             ++idx;
         }
@@ -301,6 +321,10 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
             dc.di_no = static_cast<uint8_t>(jd["di_no"].get<int>());
             dc.name = jd.value("name", std::string());
             dc.label = jd.value("label", std::string());
+            if (jd.contains("status") && jd["status"].is_object()) {
+                dc.on_text = jd["status"].value("1", std::string());
+                dc.off_text = jd["status"].value("0", std::string());
+            }
             out.di_channels.push_back(dc);
             ++idx;
         }

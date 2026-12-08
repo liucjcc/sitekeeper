@@ -12,8 +12,11 @@ struct DOChannelConfig {
     std::string name;                       // 英文标识
     std::string label;                      // 中文显示名（可空）
     std::string power_on = "off";           // 上电恢复：off(断开) / on(闭合) / last(断电前状态)
-    int         confirm_di = -1;            // 对应反馈 DI；-1 = 无反馈
-    int         confirm_value = 1;          // 合闸（target=1）时的期望反馈值；开闸取其反
+    bool        nc = false;                 // 常闭接线：true = 逻辑开对应线圈断开（线圈值 = 逻辑值 XOR nc，仅 API power 换算）
+    std::string on_text;                    // 值 1 的显示文本（status."1"，可空）
+    std::string off_text;                   // 值 0 的显示文本（status."0"，可空）
+    int         confirm_di = -1;            // 对应反馈 DI（confirm.di）；-1 = 无反馈
+    int         confirm_value = 1;          // DO 开（target=1）时的期望反馈值（confirm.status：on=1/off=0）；关取其反
     int         confirm_timeout_ms = 5000;  // 反馈超时窗口
 };
 
@@ -21,6 +24,8 @@ struct DIChannelConfig {
     uint8_t     di_no = 0;
     std::string name;                       // 英文标识
     std::string label;                      // 中文显示名（可空）
+    std::string on_text;                    // 值 1 的显示文本（status."1"，可空）
+    std::string off_text;                   // 值 0 的显示文本（status."0"，可空）
 };
 
 struct ControlConfig {
