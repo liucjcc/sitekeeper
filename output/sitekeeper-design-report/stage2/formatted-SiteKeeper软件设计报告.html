@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="docx-page-size" content="A4">
+<title>SiteKeeper 软件设计报告</title>
+<style>
+:root {
+  --fs-cover-title: 26pt;
+  --fs-cover-sub: 14pt;
+  --fs-cover-meta: 11pt;
+  --fs-h1: 16pt;
+  --fs-h2: 14pt;
+  --fs-h3: 12.5pt;
+  --fs-body: 12pt;
+  --fs-small: 10.5pt;
+  --ff-body: "SimSun", "宋体", serif;
+  --ff-heading: "SimHei", "黑体", sans-serif;
+  --ff-mono: "Consolas", "Courier New", monospace;
+  --color-primary: #1B4F72;
+  --color-text: #212121;
+  --color-muted: #5F6B76;
+  --color-border: #C7D0D9;
+  --color-table-head: #EAF1F7;
+  --color-code-bg: #F5F7FA;
+  --color-bg: #FFFFFF;
+  --page-content-width: 15.6cm;
+}
+@page {
+  margin: 2.5cm 2.5cm 2.5cm 2.5cm;
+  @bottom-center { content: counter(page); }
+}
+@page cover {
+  @top-left { content: none; }
+  @top-center { content: none; }
+  @top-right { content: none; }
+  @bottom-left { content: none; }
+  @bottom-center { content: none; }
+  @bottom-right { content: none; }
+}
+section[role="cover"] { page: cover; }
+body {
+  max-width: var(--page-content-width);
+  margin-left: auto;
+  margin-right: auto;
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  color: var(--color-text);
+  background-color: var(--color-bg);
+}
+p {
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  color: var(--color-text);
+  text-align: justify;
+  text-indent: 2em;
+  margin: 0.5em 0;
+}
+h1 {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: bold;
+  color: var(--color-primary);
+  text-align: left;
+  margin: 1.6em 0 0.6em 0;
+}
+h2 {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h2);
+  font-weight: bold;
+  color: var(--color-primary);
+  text-align: left;
+  margin: 1.2em 0 0.5em 0;
+}
+h3 {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h3);
+  font-weight: bold;
+  color: var(--color-text);
+  text-align: left;
+  margin: 1em 0 0.4em 0;
+}
+ul, ol {
+  margin: 0.5em 0 0.5em 0;
+  padding-left: 1.6em;
+}
+li {
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  color: var(--color-text);
+  text-align: justify;
+  margin: 0.2em 0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.8em 0;
+}
+th {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-small);
+  font-weight: bold;
+  color: var(--color-text);
+  background-color: var(--color-table-head);
+  border: 1px solid var(--color-border);
+  padding: 4px 6px;
+  text-align: left;
+}
+td {
+  font-family: var(--ff-body);
+  font-size: var(--fs-small);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+pre.code-block {
+  font-family: var(--ff-mono);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--color-text);
+  background-color: var(--color-code-bg);
+  border: 1px solid var(--color-border);
+  padding: 8px 10px;
+  margin: 0.8em 0;
+  white-space: pre-wrap;
+  text-align: left;
+}
+code {
+  font-family: var(--ff-mono);
+  font-size: var(--fs-small);
+  color: var(--color-text);
+}
+.cover-title {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-title);
+  font-weight: bold;
+  color: var(--color-primary);
+  margin: 6cm 0 0.4cm 0;
+}
+.cover-subtitle {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-sub);
+  color: var(--color-muted);
+  margin: 0 0 1.6cm 0;
+}
+.cover-meta {
+  font-family: var(--ff-body);
+  font-size: var(--fs-cover-meta);
+  color: var(--color-muted);
+  margin: 0.2cm 0;
+}
+.toc-title {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: bold;
+  color: var(--color-primary);
+  text-align: center;
+  text-indent: 0;
+  margin: 0 0 0.8em 0;
+}
+.toc-list, .toc-list ol, .toc-list ul { list-style: none; }
+.toc-list { padding-left: 0; margin: 0; }
+.toc-list li { margin: 0.25em 0; text-align: left; }
+.toc-list ol { padding-left: 1.4em; }
+.toc-list a { color: var(--color-text); text-decoration: none; }
+</style>
+</head>
+<body>
+<section role="cover" class="cover">
+<p class="cover-title" style="text-align: center">SiteKeeper 软件设计报告</p>
+<p class="cover-subtitle" style="text-align: center">站房动环监控网关 · 模块设计汇总</p>
+<p class="cover-meta" style="text-align: center">版本：v1.0 ｜ 日期：2026-12-09 ｜ 状态：与当前代码同步</p>
+<p class="cover-meta" style="text-align: center">编制依据：docs 目录下各功能模块设计报告</p>
+</section>
+<section role="cover" class="cover">
+<nav class="doc-toc" aria-label="文档目录">
+<p class="toc-title">目录</p>
+<ol class="toc-list">
+<li><a href="#section-1">1 概述</a>
+<ol>
+<li><a href="#section-2">1.1 项目定位</a></li>
+<li><a href="#section-3">1.2 技术栈与运行环境</a></li>
+<li><a href="#section-4">1.3 报告范围与依据</a></li>
+<li><a href="#section-5">1.4 核心设计原则</a></li>
+</ol></li>
+<li><a href="#section-6">2 总体架构</a>
+<ol>
+<li><a href="#section-7">2.1 系统分层与数据流</a></li>
+<li><a href="#section-8">2.2 目录与模块职责</a></li>
+<li><a href="#section-9">2.3 线程模型</a></li>
+<li><a href="#section-10">2.4 AppManager 组装与生命周期</a></li>
+</ol></li>
+<li><a href="#section-11">3 数据采集设计</a>
+<ol>
+<li><a href="#section-12">3.1 数据模型</a></li>
+<li><a href="#section-13">3.2 配置规范（modbus JSON）</a></li>
+<li><a href="#section-18">3.3 采集实现</a></li>
+<li><a href="#section-23">3.4 快照（SnapshotStore）</a></li>
+<li><a href="#section-24">3.5 质量码</a></li>
+<li><a href="#section-25">3.6 DO/DI 状态采集与上报</a></li>
+</ol></li>
+<li><a href="#section-26">4 设备控制设计</a>
+<ol>
+<li><a href="#section-27">4.1 定位与原则</a></li>
+<li><a href="#section-28">4.2 DO/DI 电平与开关语义</a></li>
+<li><a href="#section-29">4.3 运行期类型</a></li>
+<li><a href="#section-30">4.4 控制通道配置字段</a></li>
+<li><a href="#section-31">4.5 命令执行流程（execute）</a></li>
+<li><a href="#section-32">4.6 上电恢复（power_on）</a></li>
+<li><a href="#section-33">4.7 常闭接线（nc）与断电确认接线规范</a></li>
+<li><a href="#section-34">4.8 外部控制入口</a></li>
+<li><a href="#section-35">4.9 人工优先窗口</a></li>
+<li><a href="#section-36">4.10 并发与通讯自愈</a></li>
+<li><a href="#section-37">4.11 控制侧实现状态</a></li>
+</ol></li>
+<li><a href="#section-38">5 告警与联动设计</a>
+<ol>
+<li><a href="#section-39">5.1 模块定位与数据流</a></li>
+<li><a href="#section-40">5.2 规则模型与配置</a></li>
+<li><a href="#section-41">5.3 判定规则与等级</a></li>
+<li><a href="#section-42">5.4 AlarmService（模块门面与扫描线程）</a></li>
+<li><a href="#section-43">5.5 LinkageController（现场联动）</a></li>
+<li><a href="#section-44">5.6 注入接口（AppManager 负责接线）</a></li>
+<li><a href="#section-45">5.7 运行行为示例</a></li>
+<li><a href="#section-46">5.8 已知限制与后续方向</a></li>
+</ol></li>
+<li><a href="#section-47">6 对外接口设计</a>
+<ol>
+<li><a href="#section-48">6.1 HTTP 服务通用约定</a></li>
+<li><a href="#section-49">6.2 端点一览</a></li>
+<li><a href="#section-50">6.3 快照与 SSE 推送</a></li>
+<li><a href="#section-51">6.4 控制指令与幂等</a></li>
+<li><a href="#section-52">6.5 系统资源与配置文件读写</a></li>
+<li><a href="#section-53">6.6 HTTP 状态码汇总</a></li>
+<li><a href="#section-54">6.7 console 命令行</a></li>
+<li><a href="#section-55">6.8 MQTT 控制指令（规划，未实现）</a></li>
+</ol></li>
+<li><a href="#section-56">7 数据结构清单</a>
+<ol>
+<li><a href="#section-57">7.1 tag（点表与配置）</a></li>
+<li><a href="#section-58">7.2 app（应用装配与对外配置）</a></li>
+<li><a href="#section-59">7.3 alarm（告警）</a></li>
+<li><a href="#section-60">7.4 api（HTTP/SSE 对外接口）</a></li>
+<li><a href="#section-61">7.5 bus（采集引擎与 Modbus 客户端）</a></li>
+<li><a href="#section-62">7.6 console（TCP 行命令控制台）</a></li>
+<li><a href="#section-63">7.7 control（DO/DI 控制回路）</a></li>
+<li><a href="#section-64">7.8 snap（快照与计算）</a></li>
+<li><a href="#section-65">7.9 sys（系统监控）</a></li>
+<li><a href="#section-66">7.10 common</a></li>
+</ol></li>
+<li><a href="#section-67">8 构建、运行与测试</a>
+<ol>
+<li><a href="#section-68">8.1 构建</a></li>
+<li><a href="#section-69">8.2 本地模拟器</a></li>
+<li><a href="#section-70">8.3 运行</a></li>
+<li><a href="#section-71">8.4 验证记录</a></li>
+</ol></li>
+<li><a href="#section-72">9 完成度与后续路线</a>
+<ol>
+<li><a href="#section-73">9.1 已完成</a></li>
+<li><a href="#section-74">9.2 待办（按依赖排序）</a></li>
+<li><a href="#section-75">9.3 已知问题与遗留</a></li>
+</ol></li>
+<li><a href="#section-76">附录 A 关键代码索引</a>
+<li><a href="#section-77">附录 B 最小配置示例（单端口采集 + 控制）</a>
+<li><a href="#section-78">附录 C 硬件通讯协议参考</a>
+</ol></nav>
+</section>
+<section role="body" data-page-restart="1">
+<h1 id="section-1">1 概述</h1>
+<h2 id="section-2">1.1 项目定位</h2>
+<p>SiteKeeper 是站点动环监控网关：配置驱动的 Modbus RTU/TCP 数据采集 + 8DO/8DI 开关控制。系统有两条主线：</p>
+<ul><li>采集：只读轮询，按端口分线程，把寄存器原始值解码成工程值写入快照。</li><li>控制：独立专用控制口，写线圈 + DI 回馈确认，所有设备控制只走这条链路。</li></ul>
+<p>采集与控制互不共用端口、互不共享线程，只通过 AppManager 接线。告警模块（<code>src/alarm</code>）以拉模型读快照，联动经注入的 executor 走控制链路；console（<code>src/console</code>）与 HTTP API（<code>src/api</code>）提供对外入口。这些模块不改变上述两条主线。</p>
+<h2 id="section-3">1.2 技术栈与运行环境</h2>
+<table><thead><tr><th>项</th><th>内容</th></tr></thead><tbody><tr><td>语言标准</td><td>C++11</td></tr><tr><td>构建</td><td>CMake ≥ 3.10，Ninja 生成器，MSVC 需 <code>/utf-8</code></td></tr><tr><td>通信</td><td>内置 libmodbus（<code>third_party/libmodbus</code>，按静态库编译）</td></tr><tr><td>JSON</td><td>nlohmann/json</td></tr><tr><td>公式</td><td><code>third_party/mathexpr</code></td></tr><tr><td>入口</td><td><code>src/sitekeeper.cpp</code></td></tr><tr><td>产物</td><td><code>out/Debug/</code>（构建目录 <code>out/build/x64-Debug</code>）</td></tr><tr><td>本地调试</td><td><code>tools/modbus_sim.cpp</code>（Modbus TCP 从站模拟器）</td></tr></tbody></table>
+<h2 id="section-4">1.3 报告范围与依据</h2>
+<p>本报告依据 <code>docs/</code> 下各功能模块设计报告整理，覆盖数据采集、设备控制、告警与联动、对外接口、数据结构、构建与验证六大部分。字段与行为细节以《数据采集设计》《控制设计》《报警模块设计》《API 接口文档》《MQTT 控制指令设计》《结构体清单》及源码为准。</p>
+<p>各模块文档的版本状态如下。</p>
+<table><thead><tr><th>模块文档</th><th>版本</th><th>日期</th><th>状态</th></tr></thead><tbody><tr><td>数据采集设计</td><td>v0.7</td><td>2026-12-09</td><td>与当前代码同步</td></tr><tr><td>控制设计</td><td>v0.8</td><td>2026-12-09</td><td>与当前代码同步</td></tr><tr><td>报警模块设计</td><td>v0.5</td><td>2026-12-09</td><td>与代码同步</td></tr><tr><td>API 接口文档</td><td>1.3</td><td>2026-12-08</td><td>描述实际实现接口</td></tr><tr><td>MQTT 控制指令设计</td><td>设计基线</td><td>—</td><td>已冻结，尚未实现</td></tr><tr><td>站房动环监控软件总体设计</td><td>v1.0</td><td>2026-12-09</td><td>与当前代码同步</td></tr></tbody></table>
+<h2 id="section-5">1.4 核心设计原则</h2>
+<ul><li>配置驱动：端口、通道、块、寄存器、位定义、告警规则、控制通道全部由 JSON 配置描述，启动期校验失败即拒绝运行。</li><li>采集与控制隔离：不同端口、不同线程、不同锁，互不阻塞。</li><li>物理与逻辑分离：对外接口一律使用设备逻辑态 on/off，物理线圈值 = 逻辑值 XOR <code>nc</code>，换算只在 ControlLoop 执行。</li><li>模块间只经注入通信：告警模块不 include <code>bus/</code>、<code>control/</code> 任何头文件，控制能力全部经 <code>std::function</code> 注入。</li><li>组装根不放业务逻辑：AppManager 只做创建、接线、生命周期与调试打印。</li><li>设计文档以源码为准：代码变更时同步更新文档。</li></ul>
+<h1 id="section-6">2 总体架构</h1>
+<h2 id="section-7">2.1 系统分层与数据流</h2>
+<p>系统自下而上分为配置层、采集层、快照层、告警层、控制层与对外接口层。</p>
+<table><thead><tr><th>层次</th><th>组件</th><th>职责</th></tr></thead><tbody><tr><td>配置层</td><td><code>ModbusConfig</code> / <code>AppConfig</code></td><td>JSON 解析、校验、通道 id 自动分配</td></tr><tr><td>编译层</td><td><code>TagCompiler</code> → <code>CompiledTags</code></td><td>点表编译、by_channel 索引、点位全名映射</td></tr><tr><td>采集层</td><td><code>ModbusClient</code> → <code>Decode</code> / <code>Formula</code> → <code>AcquisitionEngine</code></td><td>帧层通信、寄存器解码、公式变换、按端口轮询</td></tr><tr><td>快照层</td><td><code>SnapshotStore</code></td><td>全局最新值表，多端口部分帧合并</td></tr><tr><td>告警层</td><td><code>AlarmService</code> / <code>AlarmEvaluator</code> / <code>LinkageController</code></td><td>规则判定、事件输出、现场联动</td></tr><tr><td>控制层</td><td><code>ControlLoop</code></td><td>写线圈、回读校验、DI 确认、上电恢复、DI 常态轮询</td></tr><tr><td>接口层</td><td><code>ConsoleServer</code> / <code>ApiServer</code></td><td>TCP 行命令控制台、HTTP/SSE 服务</td></tr><tr><td>组装层</td><td><code>AppManager</code></td><td>对象创建、回调注入、生命周期管理</td></tr></tbody></table>
+<p>关键数据流：配置 → 点表 → 采集帧 → 快照 → 报警评估 → 联动状态 → 控制命令，单向流动；反向只有 DO 状态读取（用于“已到位不重发”）。</p>
+<p>后续模块（MQTT 通讯、离线缓存）仍由 AppManager 创建并以回调注入接线，例如 <code>comm.set_command_handler(...)</code> → 内部队列 → 控制 worker，<code>control.set_result_handler(...)</code> → comm 回执。</p>
+<h2 id="section-8">2.2 目录与模块职责</h2>
+<table><thead><tr><th>目录</th><th>职责</th></tr></thead><tbody><tr><td><code>src/common/</code></td><td>全系统共享的最小类型（<code>Quality</code>），不允许依赖任何业务模块</td></tr><tr><td><code>src/tag/</code></td><td>静态配置定义与解析（<code>ModbusConfig</code>）、配置校验、点表编译（<code>TagCompiler</code>/<code>TagDef</code>）</td></tr><tr><td><code>src/bus/</code></td><td>数据采集总线：Modbus 帧层客户端、寄存器解码、公式变换、采集引擎</td></tr><tr><td><code>src/snap/</code></td><td>运行值结构（<code>PointValue</code>/<code>AcquisitionFrame</code>）、最新值快照（<code>SnapshotStore</code>）、离线缓存壳（<code>OfflineCache</code>）</td></tr><tr><td><code>src/control/</code></td><td>控制配置/类型、<code>ControlLoop</code>（写线圈 + DI 确认 + DI 轮询）</td></tr><tr><td><code>src/alarm/</code></td><td>告警判定、模块服务门面与现场联动</td></tr><tr><td><code>src/console/</code></td><td>内置 TCP 控制台（<code>get snap</code> / <code>ctl</code>，默认端口 9000）</td></tr><tr><td><code>src/api/</code></td><td>HTTP/SSE 对外接口（默认端口 9100）</td></tr><tr><td><code>src/sys/</code></td><td>系统资源监控（CPU/内存/磁盘/负载/运行时长）</td></tr><tr><td><code>src/app/</code></td><td><code>AppManager</code> 顶层组装、<code>AppConfig</code> 对外配置</td></tr><tr><td><code>tools/</code></td><td><code>modbus_sim</code> 本地模拟器</td></tr></tbody></table>
+<h2 id="section-9">2.3 线程模型</h2>
+<table><thead><tr><th>线程</th><th>归属</th><th>节拍</th><th>共享数据</th><th>同步</th></tr></thead><tbody><tr><td>主线程</td><td>main（demo）</td><td>1s 打印</td><td>SnapshotStore 读</td><td>snap 锁</td></tr><tr><td>采集线程 × N</td><td>AcquisitionEngine</td><td><code>poll_interval_ms</code></td><td>自己的 frame；回调写 snap</td><td>snap 锁</td></tr><tr><td>控制线程 × 1</td><td>AppManager</td><td><code>di_poll_interval_ms</code></td><td>ControlLoop 缓存</td><td>control 锁</td></tr><tr><td>告警扫描线程 × 1</td><td>AlarmService</td><td>500ms</td><td>SnapshotStore 读、告警状态</td><td>evaluator 锁</td></tr><tr><td>联动纠偏线程 × 1</td><td>LinkageController</td><td>500ms</td><td>规则状态、DO 状态</td><td>规则锁；executor 可能阻塞至确认超时</td></tr><tr><td>console 服务线程 × 1</td><td>ConsoleServer</td><td>事件驱动</td><td>快照/点表只读</td><td>无自有锁；<code>ctl</code> 阻塞只影响该客户端</td></tr></tbody></table>
+<ul><li>帧回调在采集线程内同步执行（<code>snap_.apply</code> 加锁），不等待其他模块。</li><li>控制与采集互不阻塞：不同端口、不同线程、不同锁。</li><li>停止全部使用条件变量 + 停止标志，join 收尾。</li></ul>
+<h2 id="section-10">2.4 AppManager 组装与生命周期</h2>
+<p>职责边界：只做创建、接线、生命周期和调试打印，不放业务逻辑。</p>
+<p><code>start(config_path)</code> 流程：</p>
+<ol><li><code>ModbusConfig::load_config</code>（解析 + 校验，通道 id 自动分配）。</li><li><code>compile_tags</code> → <code>CompiledTags</code>，打印配置概要与编译点表（按通道分组）。</li><li>逐启用端口创建 <code>AcquisitionEngine</code>，回调注入 <code>snap_.apply(frame)</code>；端口启动失败打印后跳过；没有任何引擎可用则启动失败。</li><li>配置有 control 节：<code>ControlLoop::start</code> + 启动 DI 轮询线程；控制启动失败仅打印，不阻止整体启动。</li><li><code>AlarmService::start</code>（致命：失败则整体启动失败）；控制回路可用时注入 executor/read_do，否则联动跳过、告警照常。</li><li><code>app_config.json</code> 有 console / api 节：<code>ConsoleServer::start</code> / <code>ApiServer::start</code>（注入快照 / 点表 / control 执行器）；失败仅打印。</li></ol>
+<p><code>stop()</code> 顺序：<code>console_.stop()</code> → <code>alarm_.stop()</code> → 控制线程停止并 join → <code>ControlLoop::stop()</code> → 各采集引擎 stop + 清空。告警必须先于控制回路停止，因为联动线程内会调用 executor。</p>
+<p>对外访问器：<code>snapshot()</code> / <code>compiled()</code> / <code>control()</code>；调试打印：<code>print_compiled_tags()</code>（启动时）、<code>print_snapshot()</code>（采集快照）、<code>print_control()</code>（位图 + DI/DO 明细，与快照打印彻底分离）。</p>
+<h1 id="section-11">3 数据采集设计</h1>
+<h2 id="section-12">3.1 数据模型</h2>
+<p>层级链条：<code>port → channel → block → register ──bits 展开──▶ tag → PointValue</code>。</p>
+<table><thead><tr><th>层级</th><th>含义</th></tr></thead><tbody><tr><td>port</td><td>一个串口/TCP 通道（RS485 总线），有轮询周期；端口级无 <code>slave_id</code></td></tr><tr><td>channel</td><td>配置分组单位，一台设备一个 channel；<code>slave_id</code> 必填、无端口继承。channel ≠ 物理设备：同一物理设备可拆成两个 channel 共用同一 <code>slave_id</code></td></tr><tr><td>block</td><td>一段连续寄存器窗口，引擎对每个 block 做一次批量读（功能码 03）</td></tr><tr><td>register</td><td>寄存器配置（类型/字节序/小数位/变换/位定义），纯采集定义、不含告警配置</td></tr><tr><td>tag</td><td>运行期点位；一个 register 至少展开出一个 tag，配了 <code>bits</code> 则每个位一个 tag</td></tr><tr><td>PointValue</td><td>tag 的运行值，下标 = <code>tag.id</code></td></tr></tbody></table>
+<p>关系规则：</p>
+<ul><li>每个 registerconfig 至少解析出一个 <code>TagDef</code>：无 <code>bits</code> → 1 个（<code>bit_index=-1</code>）；有 N 个 <code>bits</code> → N 个。</li><li>每个 tag 对应唯一的 registerconfig（持有指针）；一个 registerconfig 可对应多个 tag（多对一）。</li><li>每个 tag 对应唯一的 PointValue，<code>tag.id</code> = 数组下标，编译时连续自增、无空洞。</li><li>采集帧（<code>AcquisitionFrame</code>）长度 = 采集点表点数（<code>table.tags.size()</code>），多端口共用同一采集点表、各管各的槽位，这是帧合并的基础；快照长度 = 总点数（采集点 + 计算点），计算点由 <code>ComputedEvaluator</code> 每帧追加写入。</li></ul>
+<p>主要结构体说明如下。</p>
+<table><thead><tr><th>结构体</th><th>位置</th><th>关键字段与说明</th></tr></thead><tbody><tr><td><code>PortConfig</code></td><td>tag/ModbusConfig.h</td><td><code>port_label</code>、<code>enable</code>（false=不校验设备参数/不编译/不启动）、<code>port_name</code>、<code>port_settings</code>、<code>poll_interval_ms</code>（≥50）、<code>timeout_ms</code>（0=默认）、<code>channels</code>；端口级无 <code>slave_id</code>；<code>states_register</code> 已解析但当前未使用（遗留）</td></tr><tr><td><code>ChannelConfig</code></td><td>tag/ModbusConfig.h</td><td><code>id</code>（加载时按端口→通道顺序自动分配，1 起）、<code>name</code>、<code>label</code>、<code>slave_id</code>（必填）、<code>blocks</code></td></tr><tr><td><code>BlockConfig</code></td><td>tag/ModbusConfig.h</td><td><code>start_addr</code>、<code>length</code>（≤125）、<code>description</code>、<code>registers</code></td></tr><tr><td><code>RegisterConfig</code></td><td>tag/ModbusConfig.h</td><td><code>offset</code>、<code>length</code>、<code>name</code>、<code>label</code>、<code>type</code>、<code>byte_order</code>、<code>decimals</code>（float 缺省 5，其他 0）、<code>unit</code>、<code>bits</code>、<code>transform</code></td></tr><tr><td><code>BitConfig</code></td><td>tag/ModbusConfig.h</td><td><code>bit</code>、<code>name</code>（英文标识）、<code>label</code>（中文显示名，可空）</td></tr><tr><td><code>TagDef</code></td><td>tag/TagDef.h</td><td><code>id</code>、<code>const RegisterConfig* reg</code>、<code>channel_id</code>、<code>reg_addr</code>（绝对值）、<code>bit_index</code>（-1=整寄存器）</td></tr><tr><td><code>TagTable</code></td><td>tag/TagDef.h</td><td><code>std::vector&lt;TagDef&gt;</code>，下标即 tag.id</td></tr><tr><td><code>CompiledTags</code></td><td>tag/TagCompiler.h</td><td><code>table</code> + <code>by_channel</code>（通道 id → tag id 列表）+ <code>name_to_id</code>（点位全名 → tag id，含计算点）</td></tr><tr><td><code>PointValue</code></td><td>snap/PointValue.h</td><td><code>value</code>（工程值）、<code>raw</code>（寄存器原始数值）、<code>ts_ms</code>、<code>quality</code></td></tr><tr><td><code>AcquisitionFrame</code></td><td>snap/PointValue.h</td><td><code>seq</code>、<code>ts_ms</code>、<code>points</code>（尺寸=采集点表点数，不含计算点）</td></tr></tbody></table>
+<h2 id="section-13">3.2 配置规范（modbus JSON）</h2>
+<p>modbus 配置文件描述设备侧的全部静态信息：端口与通道、寄存器与位定义、控制通道定义、根级告警规则。对外交互配置（console / api）不在本文件，已拆分到独立的 <code>app_config.json</code>。</p>
+<h3 id="section-14">3.2.1 顶层结构</h3>
+<pre class="code-block">{
+  "version": "1.0",
+  "byte_order_presets": {
+    "default": "ABCD",
+    "INT32": "ABCD",
+    "UINT32": "ABCD",
+    "FLOAT": "CDAB"
+  },
+  "ports": [ ... ],
+  "control": { ... },
+  "alarm": [ ... ]
+}</pre>
+<table><thead><tr><th>字段</th><th>必填</th><th>说明</th></tr></thead><tbody><tr><td><code>version</code></td><td>否</td><td>仅信息字段，当前不做校验</td></tr><tr><td><code>byte_order_presets</code></td><td>否</td><td>字节序预设</td></tr><tr><td><code>ports</code></td><td>是</td><td>非空数组</td></tr><tr><td><code>control</code></td><td>否</td><td>存在则启用控制回路</td></tr><tr><td><code>alarm</code></td><td>否</td><td>根级告警规则数组（含可选联动）</td></tr><tr><td><code>console</code> / <code>api</code></td><td>—</td><td>不在 modbus 配置：已拆分到独立 <code>app_config.json</code>（含 <code>device_id</code>，mqtt 预留），旧键忽略</td></tr></tbody></table>
+<h3 id="section-15">3.2.2 寄存器类型与字节序</h3>
+<table><thead><tr><th>type</th><th>占用寄存器数</th><th>说明</th></tr></thead><tbody><tr><td><code>bool</code> / <code>int16</code> / <code>uint16</code></td><td>1</td><td>16 位，字节序无意义</td></tr><tr><td><code>int32</code> / <code>uint32</code> / <code>float</code></td><td>2</td><td>32 位，受 <code>byte_order</code> 影响</td></tr></tbody></table>
+<p>不支持 <code>string</code> 类型（<code>RegValueType</code> 无对应项）。</p>
+<p><code>byte_order</code> 解析优先级：</p>
+<ol><li>显式配置：字面量 <code>none</code>/<code>ABCD</code>/<code>BADC</code>/<code>CDAB</code>/<code>DCBA</code>，或 <code>byte_order_presets</code> 中的自定义别名（别名即预设名）。</li><li>未配置（或写 <code>none</code>）且类型为 32 位：按类型键查预设 <code>INT32</code> → <code>UINT32</code> → <code>FLOAT</code>。</li><li>仍没有：查 <code>default</code>。</li><li>最终兜底：按 ABCD 解码（<code>ByteOrder32::None</code> 与 ABCD 解码等价）。</li></ol>
+<p>16 位和位点位不参与查找。推荐把预设键写全，各类型独立可调。</p>
+<h3 id="section-16">3.2.3 register 字段</h3>
+<table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>offset</code> / <code>length</code></td><td>在 block 窗口内的偏移与寄存器宽度</td></tr><tr><td><code>name</code> / <code>label</code> / <code>unit</code></td><td>英文标识 / 中文显示名（可空） / 单位</td></tr><tr><td><code>decimals</code></td><td>小数位（float 缺省 5，其他类型 0）；暂未参与舍入，随上传实现</td></tr><tr><td><code>bits</code></td><td><code>[{bit, name, label}]</code>，把寄存器展开成位点位；<code>bit</code> 范围 <code>0..16*length-1</code>；float 不支持</td></tr><tr><td><code>transform</code></td><td><code>none</code> / <code>formula</code>（<code>expression</code>，mathexpr 求值；求值失败保留原值，结果非有限置 Bad）/ <code>bcd</code>（<code>bcd_digits</code>，低半字节递推解码，任一 nibble&gt;9 → Bad；仅整数类型，digits ≤ 4×length）</td></tr></tbody></table>
+<h3 id="section-17">3.2.4 启动期校验规则</h3>
+<ul><li><code>port_label</code> 非空且不重复；通道 <code>id</code> 加载时自动分配，无需配置。</li><li>启用端口：<code>port_name</code> 非空、<code>poll_interval_ms</code> ≥ 50（防总线满负荷）、<code>timeout_ms</code> 0~60000（0 = libmodbus 默认）；<code>port_settings</code> 非空——<code>"tcp"</code> 时 <code>port_name</code> 须为严格 <code>host:port</code>，RTU 时须能被串口参数解析（<code>9600,8,N,1</code> 形式，支持 230400/460800）；通道 <code>slave_id</code> 须在 0..247（0 打印广播地址警告，&gt;247 加载失败）。</li><li><code>block.length</code> ≤ 125（Modbus 单次读取上限）；<code>start_addr + length - 1</code> ≤ 65535（地址 16 位上界，防组帧截断绕回）；寄存器 <code>offset ≥ 0</code>、不超出 block 范围。</li><li>类型宽度匹配（float 必须 2 个寄存器等）；float NaN/Inf 解码时置 Bad；formula 变换结果与计算点结果非有限（NaN/Inf）统一置 Bad、值清零。</li><li>点位命名（编译期）：寄存器 <code>name</code> 非空；同一寄存器 <code>bit</code> 号与 <code>bit</code> 名（非空时）唯一；全局点位全名（含位点位、公式名）唯一，重复报错。</li><li>位定义越界、formula 表达式为空、BCD 参数非法（float/bool 不支持、digits 超出 1..4×length）→ 报错。</li><li>control 节：<code>port_label</code>/<code>port_name</code>/<code>slave_id</code> 必填（slave_id=0 警告），DO/DI 定义校验（<code>confirm.di</code> 须在 <code>di_channels</code> 中定义、<code>confirm.status</code> 仅 <code>on</code>/<code>off</code>）。</li><li>空结构允许（空 channel/block/register 不报错）；只有全表一个点位都没有时，编译阶段报“配置中没有任何点位”。</li><li><code>enable:false</code> 的端口：只校验 <code>port_label</code>，跳过设备参数与点位校验、不编译、不启动。</li></ul>
+<h2 id="section-18">3.3 采集实现</h2>
+<p>采集链路自下而上由四个组件构成：ModbusClient 负责帧层通信，Decode 负责寄存器解码，Formula 负责公式变换与计算点，AcquisitionEngine 负责按端口轮询并整帧回调。</p>
+<h3 id="section-19">3.3.1 ModbusClient（帧层）</h3>
+<p><code>bus/ModbusClient.h</code>，纯帧层、不含策略：</p>
+<ul><li>连接：<code>open_rtu</code>（串口参数 <code>9600,8,N,1</code> 形式）/ <code>open_tcp</code>（<code>host:port</code>）。</li><li>功能码：03 读保持寄存器、01 读线圈、02 读离散输入、05 写单线圈、0F 写多线圈。</li><li><code>set_slave_id</code> 在通道/命令间切换从站。</li><li>未显式设置超时，使用 libmodbus 默认响应超时；采集引擎按连续失败自愈：整轮全部失败 3 次后关闭连接，按 5s/30s 退避重开（成功恢复 <code>Good</code> 并打印一次恢复日志），失败期间点位按 <code>Timeout</code> 上报。</li></ul>
+<h3 id="section-20">3.3.2 Decode（解码）</h3>
+<ul><li><code>combine32</code>：按 ABCD/BADC/CDAB/DCBA 合并两个 16 位字。</li><li><code>raw</code> 始终保存寄存器原始数值，<code>value = transform(raw)</code>，便于排查。</li><li>位点位：<code>value</code> = 对应位（0/1），<code>raw</code> = 整字（或 32 位合并值），位点位不做 transform。</li><li>float NaN/Inf → <code>quality=Bad</code>，值清零，避免污染快照。</li><li>BCD：从 <code>raw</code> 低半字节起按 <code>bcd_digits</code> 递推十进制；任一 nibble &gt; 9 → value=0、quality=Bad。</li></ul>
+<h3 id="section-21">3.3.3 Formula（公式与计算点）</h3>
+<ul><li>基于 <code>third_party/mathexpr</code> 求值，带编译缓存：同一表达式 + 变量名序列只编译一次，采集时仅代入变量。</li><li>求值失败返回原值（单参版本），结果非有限由调用方置 Bad（寄存器 transform 与计算点均检查）。</li><li>公式输入仅限采集点位，禁止公式间级联（编译期拒绝，避免晚一帧与依赖环）；计算点可被报警规则 tag 引用。</li></ul>
+<h3 id="section-22">3.3.4 AcquisitionEngine（每个启用端口一个）</h3>
+<p>启动流程（<code>start</code>）：</p>
+<ol><li><code>build_plan</code>：遍历端口配置，跳过“展开后无 tag”的块/通道，生成三层计划——<code>ChannelPlan{slave_id, blocks}</code> / <code>BlockPlan{block*, regs}</code> / <code>RegGroup{reg*, word_offset, tag_ids}</code>；计划为空 → 启动失败（“没有可采集的点位”）。</li><li><code>open_client</code>：TCP 或 RTU 连接。</li><li>帧分配：<code>frame_.points</code> 尺寸 = 采集点表点数（只负责自己的槽位，计算点不在采集帧内）。</li><li>启动线程 <code>run()</code>。</li></ol>
+<p>轮询模型（<code>run</code>）：</p>
+<ul><li>节拍：绝对节拍 <code>next += poll_interval</code>；若处理慢于节拍，<code>next = now + poll_interval</code>（落后不追赶，保证两轮之间至少间隔一个周期，不会连发占满总线）。</li><li>断线自愈：整轮全部块读失败累计 3 次 → <code>close()</code>，5s 后重开；重开失败退避到 30s 上限；成功后清零块级退避并打印一次恢复日志。</li><li>停止：<code>stop_requested_</code> + <code>condition_variable::wait_until</code>，<code>stop()</code> 立即唤醒并 join。</li></ul>
+<p>单轮采集（<code>poll_once</code>）：</p>
+<ol><li>清帧（全部置默认 Bad）、<code>seq = ++seq_</code>。</li><li>逐 channel：<code>set_slave_id</code>（失败 → 该通道所有 tag 标 <code>Timeout</code>）。</li><li>逐 block：退避期内（上次读取失败后 2s/5s/15s/60s 递增）跳过不读，该块 tag 标 <code>Timeout</code>；否则一次批量读 03（失败 → 计数、进入退避，首次及每 10 次打印失败日志）。</li><li>成功块：逐 RegGroup 调 <code>decode_register</code> 写入 <code>points[tag_id]</code>（并清零该块退避）。</li><li>帧尾：给本引擎覆盖的所有点位统一打 <code>ts_ms</code>（含 Timeout/Bad，快照据此判断本帧覆盖面）。</li><li>回调 <code>callback_(frame_)</code> → AppManager 注入的 <code>snap_.apply(frame)</code>。</li></ol>
+<h2 id="section-23">3.4 快照（SnapshotStore）</h2>
+<ul><li>全局唯一的最新值表，下标 = <code>tag.id</code>。</li><li><code>apply(frame)</code>：加锁合并，只复制 <code>ts_ms != 0</code> 的点位；同步更新 <code>seq_</code>/<code>ts_ms_</code> 为本次 apply 的帧值。</li><li><code>all()</code>：全量拷贝（供上传打包）；<code>get(id)</code>：越界返回 Bad 默认值；均加锁。</li><li>关键不变量：每个端口的帧是部分帧（只给自己覆盖的点打 ts），合并时不会抹掉其他端口的值。</li><li><code>seq()</code>/<code>ts_ms()</code> 是“最近一次 apply”的值（最后到达的端口），不是全局周期；点级新鲜度看各点的 <code>ts_ms</code>。</li><li>后续上传方向：从 <code>snapshot.all()</code> + <code>TagTable</code>（name/unit/decimals）组装 JSON，而不是用单个引擎的帧。</li></ul>
+<h2 id="section-24">3.5 质量码</h2>
+<table><thead><tr><th>Quality</th><th>含义</th></tr></thead><tbody><tr><td><code>Good</code></td><td>读取成功、解码有效</td></tr><tr><td><code>Timeout</code></td><td>从站无响应 / 批量读失败（整块降级）</td></tr><tr><td><code>Bad</code></td><td>尚未采集 / 解码失败（NaN、BCD 非法、未知类型）</td></tr></tbody></table>
+<h2 id="section-25">3.6 DO/DI 状态采集与上报</h2>
+<ul><li>AppManager 的控制线程按 <code>di_poll_interval_ms</code> 调 <code>poll_di()</code>，整块读 02（设备侧默认 8 位；<code>ZQWL-IO-CN1R4</code> 读 4 位），刷新 DI 缓存；读失败时 DI/DO 缓存质量置 <code>Timeout</code>（值保留），控制口按 5s 限频自动重连。</li><li>单点查询：<code>di(no)</code> / <code>do_state(no)</code>。</li><li>位图接口（供平台实时显示开关状态）：<code>uint16_t di_mask()</code> / <code>uint16_t do_mask()</code>，bit n = 通道 n（<code>do_mask</code> 已按 nc 换算为逻辑位图）。</li><li>快照的 <code>control</code> 块由 AppManager 从 ControlLoop 缓存组装：<code>di_mask</code>/<code>do_mask</code> + <code>di[]</code>/<code>do[]</code>，每路 <code>{value, quality, ts}</code>，已配置通道附带 <code>name</code>/<code>label</code>。</li><li>DO/DI 状态显示文本（<code>status {"1","0"}</code>）经 <code>GET /api/v1/control</code> 下发，供 ConfigTool 渲染。</li></ul>
+<h1 id="section-26">4 设备控制设计</h1>
+<h2 id="section-27">4.1 定位与原则</h2>
+<ul><li>控制口是写入链路的第一块：先打通写线圈 + 读回馈 + 状态位图，MQTT/协议适配后续再挂。</li><li>独立专用控制口（<code>port_label</code>/<code>port_name</code> 单列），不与采集端口、线程、锁混用。</li><li>外部入口（console <code>ctl</code> / HTTP <code>POST /api/v1/control</code> / 未来 MQTT）统一走 <code>ControlLoop::execute(target)</code>，先写线圈、再读 DI 确认。</li><li>设备号 0~7；上电恢复策略 <code>power_on</code>：<code>off</code>（默认）/<code>on</code>/<code>last</code>。</li><li>写失败、读失败、确认超时都要有明确 <code>ControlResult</code> 语义，不静默。</li></ul>
+<h2 id="section-28">4.2 DO/DI 电平与开关语义</h2>
+<table><thead><tr><th>信号</th><th>值</th><th>含义</th></tr></thead><tbody><tr><td>DO 写 1（on）</td><td>线圈得电</td><td>继电器吸合</td></tr><tr><td>DO 写 0（off）</td><td>线圈失电</td><td>继电器断开</td></tr><tr><td>DI 1（on）</td><td>—</td><td>高电平 / 导通</td></tr><tr><td>DI 0（off）</td><td>—</td><td>低电平</td></tr></tbody></table>
+<ul><li>对外接口一律为设备逻辑态 on/off；物理线圈值 = 逻辑值 XOR <code>nc</code>，换算只在 ControlLoop 执行；console <code>ctl do=N 1/0</code> 同为逻辑语义，物理原值经 HTTP <code>GET /api/v1/snap</code> 的 DO <code>raw</code> 查看。</li><li>配 <code>nc: true</code> 后：逻辑“设备开”= 写 0（断开），所有入口（console/HTTP/联动/power_on）语义不变。</li><li>DI 现场反相（如常闭门磁）不改电平定义，用 <code>confirm.status</code> 配期望值即可。</li></ul>
+<h2 id="section-29">4.3 运行期类型</h2>
+<table><thead><tr><th>类型</th><th>位置</th><th>说明</th></tr></thead><tbody><tr><td><code>ControlConfig</code></td><td>control/ControlConfig.h</td><td><code>port_label</code>/<code>port_name</code>/<code>port_settings</code>/<code>slave_id</code>；<code>do_start_addr</code>/<code>di_start_addr</code>；<code>model</code>；<code>di_poll_interval_ms</code>/<code>confirm_poll_interval_ms</code>；<code>manual_override_ms</code>（默认 600000，0 = 关闭）；<code>do_channels</code>/<code>di_channels</code></td></tr><tr><td><code>DOChannelConfig</code></td><td>control/ControlConfig.h</td><td><code>do_no</code>、<code>name</code>、<code>label</code>、<code>power_on</code>（off/on/last）、<code>nc</code>、<code>confirm_di</code>/<code>confirm_value</code>（由 <code>confirm{di,status}</code> 解析）、<code>confirm_timeout_ms</code></td></tr><tr><td><code>DIChannelConfig</code></td><td>control/ControlConfig.h</td><td><code>di_no</code>、<code>name</code>、<code>label</code>、<code>on_text</code>/<code>off_text</code>（由 <code>status{"1","0"}</code> 解析，显示用）</td></tr><tr><td><code>ControlIoValue</code></td><td>control/ControlTypes.h</td><td><code>value</code>/<code>quality</code>/<code>ts_ms</code>；DO <code>value</code> 为物理原值，逻辑态经 <code>logical_do()</code> 换算</td></tr><tr><td><code>ControlRequest</code></td><td>control/ControlTypes.h</td><td><code>cmd_id</code>、<code>do_no</code>、<code>target</code>（设备逻辑态）、<code>manual</code>（true = 人工命令，写成功后开人工优先窗口）</td></tr><tr><td><code>ControlResult</code></td><td>control/ControlTypes.h</td><td><code>cmd_id</code>/<code>ok</code>/<code>actual_di</code>/<code>err_code</code> → console/API 回执</td></tr></tbody></table>
+<p>4 路型号（<code>ZQWL-IO-CN1R4</code>）只有 DO0~3 / DI0~3；不存在的通道缓存 <code>quality</code> 恒为 <code>Bad</code>（value 0 仅为占位），不会以 Good 上报。</p>
+<h2 id="section-30">4.4 控制通道配置字段</h2>
+<table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>port_label</code> / <code>port_name</code> / <code>port_settings</code> / <code>slave_id</code></td><td>控制口连接参数</td></tr><tr><td><code>do_start_addr</code> / <code>di_start_addr</code></td><td>逻辑通道号 0..7 映射到实际线圈/离散输入起始地址</td></tr><tr><td><code>model</code></td><td>模块型号：留空 = 默认 8 路；<code>ZQWL-IO-CN1R4</code> = 4 路（FC02 只读 4 点，DO 仅 0~3）</td></tr><tr><td><code>di_poll_interval_ms</code></td><td>平时 DI 轮询周期（默认 1000）</td></tr><tr><td><code>confirm_poll_interval_ms</code></td><td>命令确认期间 DI 轮询周期（默认 150）</td></tr><tr><td><code>manual_override_ms</code></td><td>人工优先窗口（默认 600000，0 = 关闭）</td></tr><tr><td><code>do_channels[]</code></td><td><code>{do_no, name, label, power_on, nc, status{"1","0"}, confirm{di,status}, confirm_timeout_ms}</code></td></tr><tr><td><code>di_channels[]</code></td><td><code>{di_no, name, label, status{"1","0"}}</code></td></tr></tbody></table>
+<ul><li><code>power_on</code>：上电恢复策略 <code>off</code>（默认断开，最安全）/ <code>on</code>（闭合）/ <code>last</code>（恢复断电前状态）。</li><li><code>nc</code>：常闭接线反相，缺省 <code>false</code>；<code>true</code> 时逻辑“设备开”对应继电器断开，物理线圈值 = 逻辑值 XOR <code>nc</code>。</li><li><code>confirm</code>：反馈确认；<code>di</code> 为反馈路号（须在 <code>di_channels</code> 中定义），<code>status</code> 为设备逻辑开时的期望 DI 状态（<code>on</code> = 值 1 / <code>off</code> = 值 0，nc 通道按设备态填、不反填）；省略 = 无反馈。</li><li><code>confirm_timeout_ms</code>：反馈确认超时窗口（默认 5000）。</li><li><code>status</code>（DO/DI 通道）：状态显示文本，<code>on</code> 对应值 1、<code>off</code> 对应值 0，可空；<code>GET /api/v1/control</code> 回传，ConfigTool 按文本显示，空回退 1/0。</li></ul>
+<h2 id="section-31">4.5 命令执行流程（execute）</h2>
+<pre class="code-block">execute(target)
+  ├─ 1. 加总线锁（阻塞等待，最长 ≤ 一次确认时长）
+  ├─ 2. 逻辑 → 物理换算（物理 = target XOR nc），写线圈 05
+  │      失败 → 返回"写线圈失败"
+  ├─ 3. 写成功即为人工意图已下发：开人工优先窗口（manual=true）
+  │      + 刷新 DO 缓存并落盘；回读失败不影响本步
+  ├─ 4. 回读 DO 校验（短重试 3 次 × 20ms，抵消继电器状态刷新滞后）
+  │      仍不一致 → "回读校验失败"，该路质量置 Timeout
+  ├─ 5. 无反馈通道：直接返回 success（毫秒级完成，不做确认）
+  ├─ 6. 有反馈通道：
+  │     ├─ 确认期间按 confirm_poll_interval_ms 轮询 DI
+  │     │   （常态周期 di_poll_interval_ms 暂停，避免两处抢读）
+  │     ├─ 读失败 → "DI 读取失败"；超过 confirm_timeout_ms → "执行超时"
+  │     ├─ 等待 DI[confirm_di] 达到 confirm_value（开时）/ 其反（关时）
+  │     └─ 成功 → ControlResult success
+  └─ 7. 释放锁</pre>
+<ul><li>回执语义：写失败和确认失败都是 <code>execute</code> 的返回值，不做重试。</li><li>确认期望按逻辑态计算：<code>confirm.status</code> = 设备逻辑开时的 DI 期望值。</li><li>写后回读 + DI 期望构成双条件：回读校验写命令是否生效，DI 校验设备反馈；仅靠 DI 无法区分“设备停”与“反馈线断”。</li><li>console 先回 <code>OK accepted</code> 再执行阻塞确认，结果行回 <code>done</code> / <code>timeout</code> / <code>failed</code>。</li><li>HTTP <code>POST /api/v1/control</code> 同步等待执行结果后回执（带 <code>cmd_id</code> 幂等保护与 <code>device busy</code> 忙锁）。</li><li>已修复：无反馈通道关闭时曾误判 <code>None→0</code> 为“反馈已到位”（提前成功）；现改为仅在配置了 <code>confirm</code> 的通道才做确认等待。</li></ul>
+<h2 id="section-32">4.6 上电恢复（power_on）</h2>
+<table><thead><tr><th>策略</th><th>行为</th></tr></thead><tbody><tr><td><code>off</code>（默认）</td><td>上电保持设备关，最安全</td></tr><tr><td><code>on</code></td><td>上电开</td></tr><tr><td><code>last</code></td><td>网关自身落盘记忆上次逻辑状态，启动时恢复（4 路模块内部并不持久记忆，靠网关恢复）</td></tr></tbody></table>
+<p>以上均为设备逻辑态，写线圈前按 <code>nc</code> 换算。状态文件 <code>do_state.json</code> 逐行 <code>路号=逻辑值</code>，首行 <code>v2</code> 为格式标记；无标记旧文件按物理态自动转换。上电恢复在 ControlLoop 启动阶段执行，恢复本身不走 <code>execute()</code> 的确认流程（设备还没运行，确认无意义）。</p>
+<h2 id="section-33">4.7 常闭接线（nc）与断电确认接线规范</h2>
+<p>现场存在“继电器断开 = 设备开、吸合 = 设备关”（常闭接线）的情况。</p>
+<ul><li>配置：DO 通道 <code>nc</code> 字段（缺省 <code>false</code>）。</li><li>换算：物理线圈值 = 逻辑值 XOR <code>nc</code>，只在 ControlLoop 执行；console、HTTP <code>power</code>、报警联动 <code>linkage.target</code>、<code>power_on</code> 恢复全部使用设备逻辑语义。</li><li>确认期望按逻辑态计算：<code>confirm.status</code> = 设备逻辑开时的 DI 期望值；现场常闭设备按设备态填（如运行反馈接常开触点则配 <code>on</code>）。</li><li>迁移：<code>nc=true</code> 且旧配置按物理基准反填过 <code>confirm.status</code> 的，升级后需改为设备逻辑开时的期望值。</li><li>DI 不设 <code>nc</code>：反相需求由 <code>confirm.status</code> 表达。</li><li>状态上报：<code>/snap</code> 的 DO <code>value</code> 为逻辑值，另附 <code>raw</code> 物理线圈原值；<code>status{"1","0"}</code> 按值映射文本，NC 通道直接按设备态配。</li></ul>
+<p>断电确认接线规范：</p>
+<ul><li>需要确认“断电”的通道，反馈必须用常闭辅助触点，且断线偏置落在“带电”侧（有信号 = 带电，DI=1）：这样 DI=0 才可能代表真断电。</li><li>普通常开运行触点下，设备停与反馈线断同为 0，软件无法区分；写后 DO 回读只证明写命令生效，不证明负载断电。</li><li>4 路型号不存在的 DI4~7 / DO4~7 缓存 <code>quality</code> 恒为 <code>Bad</code>。</li></ul>
+<p>行业对照：BACnet 的 Polarity、SCADA 的点级取反、物联网物模型的属性封装，做法一致——在点位层表达物理/逻辑映射，而不是让上层调用方记住接线方式。</p>
+<h2 id="section-34">4.8 外部控制入口</h2>
+<p>console（现场调试，语法固定）：</p>
+<pre class="code-block">telnet 127.0.0.1 9000
+ctl do=0 1        # 逻辑语义：设备开/关；先回 OK accepted，确认完成后回 done
+ctl release do=0  # 清除该路人工优先窗口，联动立即恢复纠偏
+get snap          # 查看快照</pre>
+<p>HTTP API：<code>POST /api/v1/control</code>，body <code>{"cmd_id", "do", "power": "on"|"off"}</code>——<code>power</code> 为逻辑语义（受 <code>nc</code> 影响物理动作）；<code>cmd_id</code> 幂等键（同 id 同参数返回缓存回执，不同参数 409）；执行中再次请求 → 409 <code>device busy</code>；控制未运行 → 503；回执 <code>Status: done|error</code>，<code>Result: {do, power, actual_di}</code>。</p>
+<p>报警联动：<code>LinkageController</code> 经 AppManager 注入的 executor 调控制链路（报警期间纠偏 DO，恢复按 <code>restore</code> 复位）；控制回路不可用时联动跳过、告警照常。</p>
+<h2 id="section-35">4.9 人工优先窗口</h2>
+<ul><li>人工命令（console <code>ctl</code> / HTTP <code>ctl</code>，<code>request.manual=true</code>）写成功后（线圈写成功即算，回读失败不影响开窗与落盘），该路 DO 在 <code>manual_override_ms</code> 内处于人工优先，联动对其动作与恢复都跳过。</li><li>被跳过的恢复待办保留，窗口到期后补发；console <code>ctl release do=N</code> 可提前清除，<code>/snap</code> DO <code>override_until</code>（毫秒时间戳，0 = 无窗口）可查看。</li><li>联动下发不开启窗口（<code>manual=false</code>），窗口只由人工命令产生（console / HTTP 入口均属人工，含 HMI、ConfigTool；平台自动下发走 MQTT 通道（规划中，未实现），不计人工）；窗口内设备的最终值以最后一次人工命令为准。</li></ul>
+<h2 id="section-36">4.10 并发与通讯自愈</h2>
+<ul><li>控制口单总线锁（<code>bus_mutex_</code>）：execute / 轮询 / 重连串行，一次只执行一条命令；console 的 <code>ctl</code> 阻塞只影响该客户端。</li><li>锁拆分：缓存读取接口（<code>di</code>/<code>do_state</code>/<code>logical_do</code>/位图、<code>/snap</code>、联动读取）只持缓存锁（<code>cache_mutex_</code>），确认期间（最长 <code>confirm_timeout_ms</code>）不被总线锁阻塞。</li><li>通讯失败自愈：任一次读/写失败即把 DI/DO 缓存置 <code>Timeout</code>（值保留），并按 5s 限频关闭重开连接；恢复后打印一次日志，质量随下一次轮询恢复 <code>Good</code>；失败的写/确认仍按 <code>ControlResult</code> 错误码原样返回，不静默。</li><li>回读不一致标质：回读读成功但值与写入不符（短重试后仍不符）→ 该路 DO 缓存质量置 <code>Timeout</code>（值保留），待下一次 <code>poll_do</code> 校正；回读读失败仍走通讯失败自愈。</li><li>控制线程（DI 常态轮询）与确认轮询互斥：两者串行于同一总线锁，确认期间常态轮询阻塞等待，避免两处抢读同一从站。</li><li>executor 可能阻塞至确认超时（默认 5s），联动纠偏线程需容忍该延迟。</li><li>采集与控制不同端口、不同线程、不同锁，互不阻塞。</li></ul>
+<h2 id="section-37">4.11 控制侧实现状态</h2>
+<ul><li>已完成：ControlLoop（写线圈 + 写后回读校验 + DI 确认 + 常态轮询 + 位图，4 路不存在通道 quality 恒 Bad）、console <code>ctl</code>、HTTP <code>POST /api/v1/control</code>（<code>power</code> on/off，无 value 兼容层）、上电恢复 <code>power_on</code>、<code>nc</code> 常闭换算、人工优先窗口、控制口通讯失败自愈、锁拆分。</li><li>待实施：脉冲/点动模式（按键式启停设备，现场设备均为保持型，2026-12-08 决定暂不实现）；MQTT 命令异步队列（accepted → done，禁止在通讯线程直接 <code>execute()</code>）。</li></ul>
+<h1 id="section-38">5 告警与联动设计</h1>
+<h2 id="section-39">5.1 模块定位与数据流</h2>
+<p>报警模块是数据采集与控制之上的独立层：</p>
+<ul><li>向下：只读 <code>SnapshotStore</code> 的全局最新值（拉模型），不依赖任何采集实现。</li><li>向上：输出报警事件（当前为打印 + SSE 推送，未来接平台上传）。</li><li>对控制：只通过注入的执行器下发 DO 命令，不直接引用 <code>ControlLoop</code>。</li></ul>
+<table><thead><tr><th>文件</th><th>职责</th></tr></thead><tbody><tr><td><code>AlarmEvaluator.h/.cpp</code></td><td>规则解析（tag 名 → 点位 id）+ 纯判定逻辑：快照值 → 每规则等级；无线程、无 IO</td></tr><tr><td><code>LinkageController.h/.cpp</code></td><td>收集带 linkage 的规则并执行：规则状态机 + 纠偏工作线程</td></tr><tr><td><code>AlarmService.h/.cpp</code></td><td>模块门面：拥有评估器与联动器，运行 500ms 扫描线程，向 AppManager 暴露 start/stop</td></tr></tbody></table>
+<p>依赖方向：<code>AlarmService → AlarmEvaluator / LinkageController</code>；三者都不 include <code>bus/</code>、<code>control/</code> 的任何头文件，控制能力全部经 <code>std::function</code> 注入。</p>
+<h2 id="section-40">5.2 规则模型与配置</h2>
+<p>根级 <code>alarm</code> 数组（<code>AlarmRuleConfig</code>），每条规则 = 监控点位 + 条件 + 可选联动。寄存器级不再有 <code>limit</code> / <code>alarm</code> 键，旧根级 <code>linkage</code> 节已移除。</p>
+<pre class="code-block">"alarm": [
+  {
+    "code": 1001,
+    "name": "temp_high",
+    "label": "温度过高开排气扇",
+    "tag": "temperature",
+    "condition": { "type": "limit", "max": 80 },
+    "delay": 10,
+    "linkage": { "do_no": 2, "target": 1, "restore": true }
+  },
+  {
+    "code": 1002,
+    "name": "temp_low",
+    "label": "温度过低",
+    "tag": "temperature",
+    "condition": { "type": "limit", "min": -20 }
+  },
+  {
+    "code": 2001,
+    "name": "water_leak_on",
+    "label": "水浸报警断电",
+    "tag": "di_status.water_leak",
+    "condition": { "type": "status", "value": 1 },
+    "delay": 0,
+    "linkage": { "do_no": 0, "target": 1, "restore": true }
+  }
+]</pre>
+<table><thead><tr><th>字段</th><th>必填</th><th>默认</th><th>说明</th></tr></thead><tbody><tr><td><code>code</code></td><td>启用规则必填</td><td>—</td><td>报警码，整数 1..999999，启用规则间全局唯一（上位机识别；停用规则可不填），SSE 事件 <code>code</code> 字段</td></tr><tr><td><code>name</code></td><td>是</td><td>—</td><td>英文标识，全局唯一（SSE 事件 <code>rule</code> 字段）</td></tr><tr><td><code>label</code></td><td>否</td><td>空</td><td>中文显示名（SSE 事件 <code>rule_label</code> 字段）</td></tr><tr><td><code>enable</code></td><td>否</td><td><code>true</code></td><td>false 时不评估、不联动</td></tr><tr><td><code>delay</code></td><td>否</td><td><code>5</code></td><td>延时确认（秒，0~600）：条件持续满足满该时长才报警；<code>0</code> = 立即报警；恢复立即</td></tr><tr><td><code>tag</code></td><td>是</td><td>—</td><td>点位全名：<code>reg.name</code> / <code>reg.name.bit_name</code> / 计算点公式名</td></tr><tr><td><code>condition.type</code></td><td>是</td><td>—</td><td><code>"limit"</code> 或 <code>"status"</code></td></tr><tr><td><code>condition.max</code> / <code>condition.min</code></td><td>二选一</td><td>—</td><td>limit：<code>max</code>=value&gt;X 报高；<code>min</code>=value&lt;X 报低；同写报错</td></tr><tr><td><code>condition.value</code></td><td>status 必填</td><td>—</td><td><code>0</code> 或 <code>1</code>：位=1 / 位=0 时报警</td></tr><tr><td><code>linkage</code></td><td>否</td><td>无</td><td><code>{do_no, target, restore}</code></td></tr><tr><td><code>linkage.do_no</code></td><td>是</td><td>—</td><td>动作 DO 通道号 0..7，须在 control.do_channels 中存在</td></tr><tr><td><code>linkage.target</code></td><td>否</td><td><code>true</code></td><td>触发时写入的 DO 逻辑值（设备开/关；物理线圈值 = 逻辑 XOR nc，由 ControlLoop 换算）</td></tr><tr><td><code>linkage.restore</code></td><td>否</td><td><code>true</code></td><td>恢复后是否写反向值复位</td></tr></tbody></table>
+<p>校验分两段：</p>
+<ul><li>加载期（<code>ModbusConfig::validate</code>）：name 非空且唯一；启用规则 code 为 1..999999 且不重复、delay 在 0~600、tag 非空；带 linkage 时须存在 control 节、do_no 范围与 DO 通道存在性；多条规则指向同一 do_no 且 target 相反 → 加载失败；目标相同 → 仅警告。</li><li>启动期（<code>AlarmEvaluator::start</code>）：tag 必须能在点表中解析；status 条件必须引用位点位。失败即 AppManager 启动失败。</li></ul>
+<h2 id="section-41">5.3 判定规则与等级</h2>
+<table><thead><tr><th>条件</th><th>报警（触发）</th><th>恢复</th><th>等级</th></tr></thead><tbody><tr><td><code>limit.max = X</code></td><td><code>value &gt; X</code></td><td><code>value &lt;= X</code></td><td>High（高）</td></tr><tr><td><code>limit.min = X</code></td><td><code>value &lt; X</code></td><td><code>value &gt;= X</code></td><td>Low（低）</td></tr><tr><td><code>status.value = 1</code></td><td>位值 == 1</td><td>位值 == 0</td><td>High（高）</td></tr><tr><td><code>status.value = 0</code></td><td>位值 == 0</td><td>位值 == 1</td><td>Low（低）</td></tr></tbody></table>
+<ul><li>一条规则只表达一个方向；两个方向都要报 → 各配一条规则（<code>temp_high</code> / <code>temp_low</code>）。</li><li>等级按电平判定（非边沿）；开机首轮评估即生效，无“首次仅建基线”逻辑。</li><li>同一点位可被多条规则监控（如 max 与 min 各一条），各规则独立状态。</li><li>状态按“启用规则序”索引（<code>states_</code> 与 <code>rules_</code> 同序），每条保存最近一次 Good 值和时间戳。</li><li>坏点冻结：Bad/Timeout 不参与判定，等级维持上一次 Good 判定结果（不产生“恢复”假事件），未确认计时同时重置。</li><li>延时确认（<code>delay</code> 秒，默认 5，0~600，0=立即）：条件须持续满足满 delay 才置等级并回调；期间条件恢复则重新计时；恢复立即、不走延时；等级切换先恢复旧告警，新告警重新确认。</li><li>变化才回调：等级与上次相同时静默更新 value/ts，不重复上报；回调带 <code>rule_index</code>（规则身份）与 <code>tag_id</code>（点位），锁外触发。</li><li>线程安全：<code>start()</code> / <code>evaluate()</code> / <code>active()</code> / <code>set_callback()</code> 均受同一互斥锁保护；当前由 AlarmService 单线程调用 evaluate，接口设计允许并发。</li></ul>
+<h2 id="section-42">5.4 AlarmService（模块门面与扫描线程）</h2>
+<p>线程模型：1 个扫描线程，<code>cv.wait_for(500ms)</code> → <code>evaluator_-&gt;evaluate(values_())</code> → 循环；<code>values_</code> 由 AppManager 注入（通常包 <code>SnapshotStore::all()</code>），每次扫描取完整快照；评估器回调内串联两条动作：先 <code>event_cb_</code>（事件输出），再 <code>linkage_.on_alarm(state)</code>（驱动联动）。</p>
+<p>启动逻辑：</p>
+<ol><li>创建 <code>AlarmEvaluator</code> 并 <code>start(config, tags)</code>；规则解析失败视为致命错误（error 上抛，AppManager 启动失败）。</li><li>若存在启用且带 linkage 的规则：未注入 executor/read_do（控制回路未运行）→ 打印“联动未启动：控制回路不可用”，报警照常运行；已注入 → <code>linkage_.start(config, executor, read_do, manual_override)</code>。</li><li>设置评估器回调，启动扫描线程。</li></ol>
+<p>停止逻辑（顺序敏感）：置停止标志 → 唤醒并 join 扫描线程 → <code>linkage_.stop()</code>（join 纠偏线程）。必须在控制回路停止之前调用（联动线程内会调用 executor），AppManager 的 stop 顺序保证这一点。</p>
+<h2 id="section-43">5.5 LinkageController（现场联动）</h2>
+<p>规则收集（start 时一次性完成）：从 <code>config.alarm_rules()</code> 收集 <code>enable &amp;&amp; has_linkage</code> 的规则，保存 <code>Rule { cfg 指针, rule_index, active, restore_pending, fail_count, next_try_ms }</code>（后两项用于失败退避）。do_no 范围与 DO 通道存在性已在 <code>ModbusConfig::validate</code> 校验，此处不再解析名称。启动时打印每条规则的注册信息。</p>
+<p>状态机：<code>None ⇄ Active</code>，等级 != None 进入 Active，等级 == None 回到 None（<code>restore=true</code> 时置 <code>restore_pending</code>）。</p>
+<ul><li>单方向规则触发时等级恒为 High 或 Low，联动只看 <code>level != None</code>，不再区分触发等级。</li><li><code>on_alarm()</code>：按 <code>rule_index</code> 匹配规则（加锁、不阻塞、不执行任何 IO）；状态变化时唤醒纠偏线程。</li><li>同一 DO 被多条规则驱动：目标值相反的组合加载期直接拒绝（同时 active 会导致反复互写震荡）；目标值相同允许（警告），且某规则复位前会检查同 DO 无其他规则告警中，避免恢复脉冲覆盖。</li></ul>
+<p>纠偏线程（每 500ms 一轮）：</p>
+<ol><li>锁内收集候选：<code>active</code> 规则（target 值）与 <code>restore_pending</code> 规则（反向值）；收集时不消费 pending。</li><li>锁外逐条执行：人工优先窗口内跳过（pending 保留）；恢复候选先复核仍在待复位且未重新告警、同 DO 无其他规则 active；再 <code>read_do(do_no)</code>。</li><li>质量 Good 且值已等于目标 → 跳过不下发（报警保持期间只核对，不刷写）；否则 <code>executor(ControlRequest{cmd_id++, do_no, target})</code>，最多阻塞到 DI 确认超时（默认 5s）。</li><li>打印结果：<code>[联动] &lt;规则名&gt; 动作|复位 DO&lt;n&gt; -&gt; &lt;0|1&gt; ok=&lt;0|1&gt; di=&lt;值&gt; [err=&lt;码&gt;] [retry=&lt;失败次数&gt;]</code>。</li></ol>
+<p>恢复语义：</p>
+<ul><li><code>restore=true</code>：报警恢复后写反向值复位；待办只在复位成功（或 DO 已在目标位）后消费——人工优先窗口跳过、写失败都会保留，按失败次数退避补发（2s/5s/15s/60s）。</li><li><code>restore=false</code>：报警恢复不动作，DO 保持触发时的值（现场设备可能需要人工确认后手动关闭）。</li></ul>
+<h2 id="section-44">5.6 注入接口（AppManager 负责接线）</h2>
+<table><thead><tr><th>接口</th><th>类型</th><th>提供者</th><th>用途</th></tr></thead><tbody><tr><td><code>ValuesSource</code></td><td><code>std::function&lt;std::vector&lt;PointValue&gt;()&gt;</code></td><td><code>snap_.all()</code></td><td>拉取全局快照</td></tr><tr><td><code>EventCallback</code></td><td><code>std::function&lt;void(const AlarmState&amp;)&gt;</code></td><td>AppManager 打印 lambda（同时 <code>api_.push_alarm</code>）</td><td>报警事件输出</td></tr><tr><td><code>Executor</code></td><td><code>std::function&lt;ControlResult(const ControlRequest&amp;)&gt;</code></td><td><code>control_.execute</code></td><td>下发 DO 命令</td></tr><tr><td><code>DOStateRead</code></td><td><code>std::function&lt;ControlIoValue(uint8_t)&gt;</code></td><td><code>control_.logical_do</code></td><td>读取 DO 逻辑态（联动按逻辑值比对）</td></tr><tr><td><code>ManualCheck</code></td><td><code>std::function&lt;bool(uint8_t)&gt;</code></td><td><code>control_.manual_override_until(do) &gt; 0</code></td><td>人工优先窗口检查（窗口内跳过该路纠偏与恢复）</td></tr></tbody></table>
+<p>约束：</p>
+<ul><li><code>config</code>、<code>tags</code> 的寿命必须长于 AlarmService（AppManager 成员，天然满足）。</li><li>executor/read_do 仅在控制回路运行时可注入；缺失时联动跳过、报警照常。</li><li><code>execute()</code> 会阻塞到 DI 确认超时，绝不在采集/通讯线程调用——调用者为联动纠偏线程、console/HTTP 控制入口。</li><li>报警事件由 AppManager 打印（<code>[告警] 等级 code 规则名 点位 = 值</code>）并推入 ApiServer（SSE <code>event: alarm</code>，新连接先补发历史）；console 暂不提供报警查询。</li></ul>
+<h2 id="section-45">5.7 运行行为示例</h2>
+<p>demo 规则：<code>temp_high</code> max=80 → DO2（restore=true）；<code>water_leak_on</code> status=1 → DO0（restore=true）。</p>
+<pre class="code-block">[联动] 规则 温度过高开排气扇: 报警 -&gt; DO2=1，恢复复位        ← 启动注册
+[联动] 规则 水浸报警断电: 报警 -&gt; DO0=1，恢复复位
+[告警] 高 1001 温度过高开排气扇 温度 = 85
+[联动] 温度过高开排气扇 动作 DO2 -&gt; 1 ok=1 di=1
+[告警] 恢复 1001 温度过高开排气扇 温度 = 75
+[联动] 温度过高开排气扇 复位 DO2 -&gt; 0 ok=1 di=0
+[告警] 高 2001 水浸报警断电 DI状态.水浸 = 1
+[联动] 水浸报警断电 动作 DO0 -&gt; 1 ok=1 di=1</pre>
+<p>稳态期间无重复输出（已到位跳过 + 变化才回调）。</p>
+<h2 id="section-46">5.8 已知限制与后续方向</h2>
+<p>v1 限制（经确认接受）：</p>
+<ul><li>无迟滞（回差）：delay 可滤除短时抖动，但数值在阈值边界持续抖动时仍会来回切换。</li><li>同 DO 多规则（目标相同）：复位暂缓到无告警规则，动作以最后下发为准。</li><li>DI 确认失败（写成功但反馈不符）不重试：do_cache 已是目标值，下一轮不再下发。</li><li>失败退避重试：联动执行失败（动作/复位）按连续失败次数退避 2s/5s/15s/60s（无总次数上限，通讯恢复后自动补发），每次失败日志带 <code>retry=N</code>；成功或在目标位后清零。</li><li>联动执行与 DI 轮询共用 ControlLoop 总线锁（<code>bus_mutex_</code>），确认期间缓存读取走独立锁（<code>cache_mutex_</code>）不受影响；主线程打印仅在总线事务上可能短暂停顿（最长确认超时）。</li></ul>
+<p>后续方向：迟滞（deadband）待现场需求；平台上传（事件回调替换为上传实现，<code>active()</code> 可供全量快照查询）；MQTT 下行命令可复用同一 executor/异步队列模式。</p>
+<h1 id="section-47">6 对外接口设计</h1>
+<h2 id="section-48">6.1 HTTP 服务通用约定</h2>
+<p>SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连。</p>
+<table><thead><tr><th>项目</th><th>约定</th></tr></thead><tbody><tr><td>监听地址</td><td><code>0.0.0.0:&lt;port&gt;</code>，默认端口 9100（配置根节 <code>api.port</code>）</td></tr><tr><td>传输</td><td>明文 HTTP（非 TLS），JSON 编码 UTF-8</td></tr><tr><td>时间戳</td><td>均为 epoch 毫秒（int64）。点位 <code>ts</code> 为采集/计算时间；回执 <code>Timestamp</code> 为服务端生成回执时刻</td></tr><tr><td>数值</td><td><code>value</code> 为变换后的工程值；<code>raw</code> 为寄存器原始值</td></tr><tr><td>质量</td><td><code>quality</code> 取 <code>"Good"</code> / <code>"Timeout"</code> / <code>"Bad"</code> 三值；无数据点位 <code>value=0, quality="Bad", ts=0</code></td></tr><tr><td>错误体</td><td>非 2xx 响应统一为 <code>{"Status":"error","Message":"&lt;原因&gt;"}</code></td></tr></tbody></table>
+<p>认证（可选）：配置 <code>api.token</code> 非空时启用，所有端点（含 SSE）必须携带令牌，否则返回 401；请求头 <code>Authorization: Bearer &lt;token&gt;</code>，或查询参数 <code>?token=&lt;token&gt;</code>（浏览器 EventSource 无法设置请求头时使用）；<code>api.token</code> 为空（默认）时免认证。</p>
+<p>配置项（<code>api</code> 根节，存在即启用）：</p>
+<pre class="code-block">{ "api": { "port": 9100, "token": "", "stream_interval_ms": 1000, "max_clients": 2 } }</pre>
+<table><thead><tr><th>字段</th><th>默认</th><th>说明</th></tr></thead><tbody><tr><td><code>port</code></td><td>9100</td><td>监听端口（1~65535）</td></tr><tr><td><code>token</code></td><td>""</td><td>空 = 免认证</td></tr><tr><td><code>stream_interval_ms</code></td><td>1000</td><td>SSE 快照推送周期，最小 200</td></tr><tr><td><code>max_clients</code></td><td>2</td><td>SSE 最大并发连接数（1~64），超出返回 503；受线程池上限约束，实际并发不超过 3（4 线程中始终留 1 路给 REST）</td></tr></tbody></table>
+<h2 id="section-49">6.2 端点一览</h2>
+<table><thead><tr><th>方法与路径</th><th>用途</th></tr></thead><tbody><tr><td><code>GET /api/v1/hello</code></td><td>服务信息（Service/Version/Ports/Points/Control/Timestamp），连通性与版本探测</td></tr><tr><td><code>GET /api/v1/control</code></td><td>DO/DI 通道定义（model、do[]、di[]），通道名称随站点配置，调用方不得硬编码</td></tr><tr><td><code>GET /api/v1/alarm</code></td><td>报警规则配置（count、rules[]）</td></tr><tr><td><code>GET /api/v1/config</code></td><td>下载正在使用的配置文件原文（body 即 JSON 文本本身）</td></tr><tr><td><code>PUT /api/v1/config</code></td><td>上传配置文件（校验后保存，重启生效）</td></tr><tr><td><code>GET /api/v1/snap</code></td><td>快照拉取（points / computed / control）</td></tr><tr><td><code>GET /api/v1/sysinfo</code></td><td>网关系统资源快照</td></tr><tr><td><code>GET /api/v1/stream</code></td><td>SSE 实时推送（<code>event: snap</code> + <code>event: alarm</code>）</td></tr><tr><td><code>POST /api/v1/control</code></td><td>控制指令（同步回执，带幂等保护）</td></tr><tr><td><code>GET /api/v1/ctl/{cmd_id}</code></td><td>查询控制回执缓存</td></tr></tbody></table>
+<p><code>GET /api/v1/control</code> 字段说明：</p>
+<table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>model</code></td><td>模块型号；空串 = 默认 8 路设备；<code>ZQWL-IO-CN1R4</code> = 4 路</td></tr><tr><td><code>do[]</code> / <code>di[]</code></td><td>仅列出配置中定义过的通道；<code>do_no</code>/<code>di_no</code> 即路号索引（0 起）</td></tr><tr><td><code>name</code> / <code>label</code></td><td>英文标识 / 中文显示名（label 可空，显示时回退 name）</td></tr><tr><td><code>status</code></td><td>DO/DI 通道状态显示文本（<code>"1"</code> = 值 1，<code>"0"</code> = 值 0；可空，显示回退 1/0）</td></tr><tr><td><code>power_on</code></td><td>该路上电恢复策略（逻辑语义）：<code>off</code> / <code>on</code> / <code>last</code></td></tr><tr><td><code>nc</code></td><td>常闭接线；<code>true</code> = 逻辑开对应线圈断开，物理线圈值 = 逻辑值 XOR <code>nc</code></td></tr><tr><td><code>confirm</code></td><td>反馈确认：<code>di</code> 为反馈路号，<code>status</code> 为设备逻辑开时的 DI 期望；未配置反馈时无此字段</td></tr></tbody></table>
+<p>无 <code>control</code> 配置节时返回 <code>{"model":"","do":[],"di":[],...}</code>（200）；控制未运行时本接口仍可查询（元数据与运行状态无关）。</p>
+<p><code>GET /api/v1/alarm</code> 字段说明：<code>count</code> 规则条数；<code>rules[]</code> 按配置顺序列出全部规则（含停用规则），字段与根级 <code>alarm</code> 配置一致（code / name / label / enable / delay / tag / condition / linkage）。无 <code>alarm</code> 配置时返回 <code>{"count":0,"rules":[],"timestamp":...}</code>（200）。</p>
+<h2 id="section-50">6.3 快照与 SSE 推送</h2>
+<p><code>GET /api/v1/snap</code> 响应结构：</p>
+<pre class="code-block">{
+  "seq": 42,
+  "ts": 1796663304096,
+  "points": [
+    { "id": 0, "name": "temperature", "label": "温度", "value": 230000.0,
+      "raw": 23.0, "quality": "Good", "unit": "℃", "ts": 1796663303900 }
+  ],
+  "computed": [
+    { "id": 2, "name": "env_index", "label": "环境指数", "value": 300000.0,
+      "raw": 300000.0, "quality": "Good", "unit": "", "ts": 1796663303900 }
+  ],
+  "control": {
+    "di_mask": 16,
+    "do_mask": 4,
+    "di": [ { "value": 0, "quality": "Good", "ts": 1796663303510 } ],
+    "do": [ { "value": 0, "quality": "Good", "ts": 1796663303510, "name": "ac1", "label": "空调1" } ]
+  }
+}</pre>
+<table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>seq</code></td><td>API 帧序号（服务端每次生成自增），用于判断帧新旧</td></tr><tr><td><code>ts</code></td><td>本帧生成时刻（root 级）</td></tr><tr><td><code>points[]</code> / <code>computed[]</code></td><td>采集点 / 边缘计算点；<code>id</code> 为点位编号，<code>ts</code> 为采集时间</td></tr><tr><td><code>control</code></td><td>控制未运行时为 <code>null</code></td></tr><tr><td><code>control.di_mask</code> / <code>do_mask</code></td><td>8 路位图（bit0 = 0 路）；<code>do_mask</code> 为逻辑位图（已按 nc 换算）</td></tr><tr><td><code>control.di[]</code> / <code>do[]</code></td><td>固定 8 项（逻辑路数），<code>value</code> 为 0/1（DO 为设备逻辑值，另附 <code>raw</code> 物理线圈原值）；已配置通道附带 <code>name</code>/<code>label</code>；DO 另有 <code>override_until</code>（人工优先窗口到期毫秒时间戳，0 = 无窗口）</td></tr></tbody></table>
+<p><code>ZQWL-IO-CN1R4</code> 物理只有 4 路，高 4 路恒为 0。</p>
+<p><code>GET /api/v1/stream</code>：响应 <code>Content-Type: text/event-stream; charset=utf-8</code>，服务端主动推送，单连接可同时接收快照与告警。</p>
+<ul><li><code>event: snap</code>：快照帧，字段与 <code>/api/v1/snap</code> 完全相同；连接建立后立即发送首帧（含补发的历史报警，报警先于快照），之后按 <code>stream_interval_ms</code> 周期推送。</li><li><code>event: alarm</code>：告警等级变化（事件驱动，仅变化时推送），字段含 <code>code</code> / <code>rule</code> / <code>rule_label</code> / <code>tag_id</code> / <code>name</code> / <code>label</code> / <code>level</code>（<code>"high"</code> / <code>"low"</code> / <code>"restore"</code>）/ <code>value</code> / <code>ts</code>。</li><li>报警环形队列保留最近 64 条：新连接建立时先补发队列内历史报警，再推实时。</li><li>服务端空闲 15 秒发送注释帧 <code>: ping</code>（客户端应忽略）。</li><li>并发上限 <code>max_clients</code>（且不超过线程池-1 = 3），超出返回 503（错误体 <code>stream clients limit</code>）；客户端断开后服务端自动清理；断线重连会丢失中间快照帧，报警可经环形队列补发（最多 64 条）。</li></ul>
+<h2 id="section-51">6.4 控制指令与幂等</h2>
+<p><code>POST /api/v1/control</code> 请求：<code>{"cmd_id": "...", "do": 2, "power": "on"}</code>。</p>
+<table><thead><tr><th>字段</th><th>必填</th><th>说明</th></tr></thead><tbody><tr><td><code>cmd_id</code></td><td>是</td><td>发送方生成的幂等键（≤64 字符，推荐 UUID），原样带回</td></tr><tr><td><code>do</code></td><td>是</td><td>DO 路号 0~7</td></tr><tr><td><code>power</code></td><td>是</td><td><code>"on"</code> = 设备开 / <code>"off"</code> = 设备关（继电器实际动作受通道 <code>nc</code> 配置影响）</td></tr></tbody></table>
+<p>成功回执（HTTP 200）：<code>{"CommandId":"...","Status":"done","Message":"ok","Result":{"do":2,"power":"on","actual_di":1},"Timestamp":...}</code>。<code>Result.actual_di</code> 仅配置了反馈 DI 的通道才出现；执行失败（写失败/反馈超时等）HTTP 仍为 200，<code>Status="error"</code>。</p>
+<table><thead><tr><th>Message</th><th>含义</th><th>HTTP</th></tr></thead><tbody><tr><td>ok</td><td>成功</td><td>200</td></tr><tr><td>control not running</td><td>控制回路未启动</td><td>503</td></tr><tr><td>invalid param</td><td>参数非法（字段缺失/路号越界等）</td><td>400</td></tr><tr><td>write failed</td><td>写线圈失败</td><td>200（Status=error）</td></tr><tr><td>do readback failed</td><td>写后 DO 回读校验失败</td><td>200（Status=error）</td></tr><tr><td>di read failed</td><td>反馈 DI 读取失败</td><td>200（Status=error）</td></tr><tr><td>execution timeout</td><td>反馈确认超时</td><td>200（Status=error）</td></tr><tr><td>id conflict</td><td>同 cmd_id 但参数不同</td><td>409</td></tr><tr><td>device busy</td><td>另一条指令执行中</td><td>409</td></tr><tr><td>unauthorized</td><td>令牌缺失/错误</td><td>401</td></tr></tbody></table>
+<p>幂等语义：缓存最近 64 条回执，TTL 10 分钟；同 <code>cmd_id</code> 同参数重发直接返回缓存回执（<code>Timestamp</code> 不变），不重复执行；同 <code>cmd_id</code> 不同参数返回 409 <code>id conflict</code>；无反馈 DI 的通道指令毫秒级完成，<code>device busy</code> 很难触发。</p>
+<p>人工优先窗口：HTTP 控制指令视为人工命令（<code>request.manual=true</code>），写成功后该路 DO 开启人工优先窗口（时长 <code>control.manual_override_ms</code>，默认 10 分钟，0 = 关闭）；窗口内报警联动对该路 DO 的动作与恢复都会被跳过；当前窗口可从 <code>/api/v1/snap</code> 的 <code>control.do[].override_until</code> 查看。</p>
+<p><code>GET /api/v1/ctl/{cmd_id}</code>：返回该 <code>cmd_id</code> 的缓存回执（HTTP 200，格式同成功回执）；不存在或已过期返回 404 <code>{"Status":"error","Message":"not found"}</code>。</p>
+<h2 id="section-52">6.5 系统资源与配置文件读写</h2>
+<p><code>GET /api/v1/sysinfo</code>：网关自身的资源快照。CPU 占用需约 200ms 采样窗口，响应约有 0.2s 延迟，建议客户端轮询间隔 ≥1s。</p>
+<table><thead><tr><th>字段</th><th>说明</th></tr></thead><tbody><tr><td><code>timestamp</code></td><td>响应时刻（epoch ms）</td></tr><tr><td><code>uptime_s</code></td><td>系统运行时长（秒）</td></tr><tr><td><code>cpu.percent</code> / <code>cpu.cores[]</code></td><td>总体 / 每核 CPU 占用率（%）；Windows 下 <code>cores</code> 为空数组</td></tr><tr><td><code>mem.total_kb</code> / <code>avail_kb</code> / <code>percent</code></td><td>物理内存总量 / 可用 / 占用率</td></tr><tr><td><code>disk.path</code></td><td>统计挂载点：OpenWrt 为 <code>/overlay</code>（失败回退 <code>/</code>），Windows 为 exe 所在盘</td></tr><tr><td><code>disk.total_kb</code> / <code>free_kb</code> / <code>percent</code></td><td>磁盘总量 / 可用 / 占用率</td></tr><tr><td><code>load[3]</code></td><td>1/5/15 分钟负载（Windows 下为 0）</td></tr><tr><td><code>procs</code></td><td>进程/线程总数（取自 /proc/loadavg）；Windows 下不返回该字段</td></tr></tbody></table>
+<p>读取失败返回 500，错误体 <code>{"Status":"error","Message":"sys read failed: ..."}</code>。</p>
+<p>配置文件读写：</p>
+<ul><li><code>GET /api/v1/config</code>：返回网关正在使用的配置文件原文（<code>modbus_config.json</code>，body 即 JSON 文本本身，无包装对象），<code>Content-Type: application/json; charset=utf-8</code>；读取失败返回 500 <code>{"Status":"error","Message":"read config failed"}</code>。</li><li><code>PUT /api/v1/config</code>：body 为配置文件原文（上限 1 MiB）。网关先写入临时文件并完整校验（JSON 解析 + 配置校验 + 点表编译），通过后原文件备份为 <code>.bak</code> 并替换，重启后生效，与 console <code>put config</code> 语义一致；校验失败保留原文件不动。成功返回 <code>{"Status":"saved","Bytes":4831,"Message":"restart to apply"}</code>；400 表示 body 为空 / 超过 1 MiB / 配置校验失败，500 表示临时文件写入或替换失败。</li></ul>
+<h2 id="section-53">6.6 HTTP 状态码汇总</h2>
+<table><thead><tr><th>码</th><th>场景</th></tr></thead><tbody><tr><td>200</td><td>成功；控制执行失败（Status=error）也走 200</td></tr><tr><td>400</td><td>请求体 JSON 非法 / 字段缺失 / 路号或取值越界</td></tr><tr><td>401</td><td>令牌缺失或错误</td></tr><tr><td>404</td><td>回执缓存未命中</td></tr><tr><td>409</td><td>id conflict / device busy</td></tr><tr><td>500</td><td>config 读写失败 / sys 采集失败</td></tr><tr><td>503</td><td>控制未运行（control）/ SSE 并发超限（stream）</td></tr></tbody></table>
+<h2 id="section-54">6.7 console 命令行</h2>
+<p>console 为内置 TCP 控制台，默认端口 9000，配置于 <code>app_config.json</code> 的 <code>console</code> 节（<code>enabled</code> / <code>port</code>）。</p>
+<pre class="code-block">telnet 127.0.0.1 9000
+get snap            # 全部点位最新值（固定列宽对齐）
+ctl do=0 1          # 控制 DO；先回 OK accepted，DI 确认后回 done
+ctl release do=0    # 清除该路人工优先窗口
+help                # 命令列表</pre>
+<p>console 与 API 同为逻辑语义；需要核对物理线圈原值时看 HTTP <code>GET /api/v1/snap</code> 中 DO 的 <code>raw</code> 字段。console 暂不提供报警查询。</p>
+<h2 id="section-55">6.8 MQTT 控制指令（规划，未实现）</h2>
+<p>参照平台链路：PlatformManager → DataPlatform（SignalR + Redis）→ RGMqttClientService（MQTT）→ 设备。设计原则：完全对齐平台现有协议（信封 <code>{id, cmd, params}</code>、MQTT 主题、字段大小写、状态词表）；设备侧只产生 <code>ack</code> / <code>done</code> / <code>error</code> 三种状态，<code>accepted</code>、<code>sent</code> 由平台生成；console、未来 HTTP、MQTT 共用同一控制内核与状态机，MQTT 只做协议适配。</p>
+<table><thead><tr><th>方向</th><th>主题</th><th>说明</th></tr></thead><tbody><tr><td>下行</td><td><code>{root}/{owner}/{catalog}/{deviceId}/down</code></td><td>不含功能段，功能在内层 <code>cmd</code> 字段</td></tr><tr><td>上行</td><td><code>.../up/ack</code></td><td>受理回执</td></tr><tr><td>上行</td><td><code>.../up/response</code></td><td>执行结果（兼容 <code>cmdres</code>）</td></tr><tr><td>上行</td><td><code>.../up/data</code></td><td>实时数据（离线判定依赖，周期 5~10s &lt; 平台 120s）</td></tr></tbody></table>
+<p>QoS1；root 默认 <code>qdrgdz</code>。下行外层由平台发布，网关先反序列化外层、再解析 <code>payload</code> 字符串：</p>
+<pre class="code-block">{
+  "commandId": "&lt;平台GUID&gt;",
+  "owner": "rgdz",
+  "catalog": "SKGW",
+  "deviceId": "sk-001",
+  "function": "cmd",
+  "payload": "{\"id\":\"&lt;同commandId&gt;\",\"cmd\":\"modbus_command\",\"params\":[...]}",
+  "timestamp": "..."
+}</pre>
+<p>内层支持两种 <code>cmd</code>：<code>modbus_command</code>（平台标准，必做；<code>params</code> 为 <code>[{name, address, type, value, op, bo, autoreset}]</code>，<code>op:"w"</code> 按地址映射写 DO、<code>autoreset:true</code> 视为脉冲，<code>op:"r"</code> 返回映射点的当前值列表）与 <code>ctl</code>（网关简版，HMI/第三方直连用；<code>params</code> 为 <code>[{"do":3,"value":1}]</code>）。地址映射放在网关配置的设备模板 <code>mqtt.ctl_map</code>（<code>{address, do, pulse, on_value}</code>），未映射地址直接回 <code>error</code>（不落总线）。</p>
+<p>上行回执字段为 PascalCase：</p>
+<pre class="code-block">{"CommandId":"...","DeviceId":"sk-001","Status":"ack","Result":"accepted","Timestamp":1733...}
+{"CommandId":"...","DeviceId":"sk-001","Status":"done","Message":"ok",
+ "Result":[{"name":"do0","address":7217,"type":"UINT16","value":1,"op":"w"}],"Timestamp":...}</pre>
+<p>失败时 <code>Status:"error"</code>，<code>Message</code> 取 <code>device busy</code> / <code>invalid param</code> / <code>write failed</code> / <code>do readback failed</code> / <code>di read failed</code> / <code>execution timeout</code>；<code>Result</code> 超过 8KB 不发（平台会丢弃并告警）。</p>
+<p>执行与可靠性规则：</p>
+<ul><li>流程：解析校验 → 幂等查重 → DO 忙锁 → 立即 <code>ack</code> → 写 → DO 回读校验 → DI 回读确认（默认 2s，可配）→ <code>done</code>；任一步失败 → <code>error</code>。</li><li>设备侧执行超时默认 5s，必须显著小于平台 60s 指令超时与 UI 120s 等待上限。</li><li>幂等：缓存最近 64 条 <code>commandId</code> 的结果（TTL 10 分钟），重复下发只重发缓存回执，不重复执行。</li><li>忙锁：单个 DO 同时只允许一条指令，忙则 <code>error "device busy"</code>；与平台设备锁形成双保险。</li><li><code>commandId</code> 一律取内层 <code>id</code>（与外层 <code>commandId</code> 相同），回执原样带回。</li></ul>
+<p>与现有入口的关系：console <code>ctl do=n value=v</code>、<code>POST /api/v1/control {"cmd_id","do","power"}</code>、MQTT 下行统一映射为内部任务 <code>ControlJob{cmdId, do, value, pulse}</code>，走同一执行器和状态机；各入口的 value/power 均为设备逻辑语义，<code>nc</code> 物理换算只在 ControlLoop 执行；console / HTTP 均属人工命令（写成功即开窗），MQTT 为平台自动通道（<code>manual=false</code>，不开窗，2026-12-09 决策）；<code>pulse</code>（点动）暂缓（2026-12-08 决定）；<code>cmd_id</code> 来源分别为 console 自动生成、HTTP 客户端传入、MQTT 平台 <code>commandId</code>；动环数据/历史仍走 <code>up/data</code>、<code>up/history</code>，与控制链路解耦。</p>
+<p>平台侧配置要点：平台设备目录建网关模板 Catalog=SKGW，动作命令按 <code>modbus_command</code> 写触发寄存器，由 <code>ctl_map</code> 映射到 DO；平台 OFFLINE_TIMEOUT=120s，网关 <code>up/data</code> 周期建议 5~10s；平台设备锁 + 网关 DO 忙锁双保险。</p>
+<h1 id="section-56">7 数据结构清单</h1>
+<p>以源码为准，仅列 <code>struct</code>（不含 class / enum）。模块内部使用的嵌套结构单独标注“内部”；函数内局部 struct 不计（如 console <code>Row</code>、linkage <code>Candidate</code>）。</p>
+<h2 id="section-57">7.1 tag（点表与配置）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>ModbusConfig.h</td><td><code>BitConfig</code></td><td>状态寄存器内的位定义，一个寄存器可展开出多个点位</td></tr><tr><td>ModbusConfig.h</td><td><code>TransformConfig</code></td><td>值变换配置（formula / bcd）</td></tr><tr><td>ModbusConfig.h</td><td><code>RegisterConfig</code></td><td>寄存器点位配置（类型、字节序、小数位、位表、变换）</td></tr><tr><td>ModbusConfig.h</td><td><code>BlockConfig</code></td><td>读块配置（起始地址、长度、寄存器列表）</td></tr><tr><td>ModbusConfig.h</td><td><code>ChannelConfig</code></td><td>从站通道配置（slave_id、块列表）</td></tr><tr><td>ModbusConfig.h</td><td><code>AlarmCondition</code></td><td>报警条件：阈值（max 或 min 二选一）或位状态（0/1）</td></tr><tr><td>ModbusConfig.h</td><td><code>LinkageAction</code></td><td>联动动作：报警期间纠偏 DO，恢复按 restore 复位</td></tr><tr><td>ModbusConfig.h</td><td><code>AlarmRuleConfig</code></td><td>根级报警规则（code/name/label/enable/delay/tag/condition/linkage）</td></tr><tr><td>ModbusConfig.h</td><td><code>FormulaConfig</code></td><td>边缘计算公式：多输入合成新点位</td></tr><tr><td>ModbusConfig.h</td><td><code>PortConfig</code></td><td>串口 / TCP 端口配置（连接参数、轮询周期、响应超时、通道集合）</td></tr><tr><td>TagDef.h</td><td><code>TagDef</code></td><td>运行期点表条目（id、reg、channel_id、reg_addr、bit_index）</td></tr><tr><td>TagDef.h</td><td><code>TagTable</code></td><td>编译后的点表容器，下标即 TagDef::id</td></tr><tr><td>TagCompiler.h</td><td><code>ComputedTagDef</code></td><td>计算点位定义（id 接在采集点之后，输入已解析成 id）</td></tr><tr><td>TagCompiler.h</td><td><code>CompiledTags</code></td><td>点表编译结果（全局点表 + 按通道索引 + 计算点 + name_to_id 点位全名映射）</td></tr></tbody></table>
+<h2 id="section-58">7.2 app（应用装配与对外配置）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>AppConfig.h</td><td><code>ConsoleConfig</code></td><td>console 节（enabled、port）</td></tr><tr><td>AppConfig.h</td><td><code>ApiConfig</code></td><td>api 节（enabled、port、token、SSE 参数）</td></tr></tbody></table>
+<h2 id="section-59">7.3 alarm（告警）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>AlarmEvaluator.h</td><td><code>AlarmState</code></td><td>告警事件/状态（rule_index、tag_id、level、value、ts_ms）</td></tr><tr><td>AlarmEvaluator.h</td><td><code>Rule</code>（内部）</td><td>评估器内部规则绑定（点位 id、条件、状态）</td></tr><tr><td>LinkageController.h</td><td><code>Rule</code>（内部）</td><td>联动内部规则（配置引用、active / restore_pending、失败退避计数）</td></tr></tbody></table>
+<h2 id="section-60">7.4 api（HTTP/SSE 对外接口）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>ApiServer.h</td><td><code>CacheEntry</code>（内部）</td><td>控制回执缓存条目（cmd_id 幂等，TTL 10 分钟）</td></tr></tbody></table>
+<h2 id="section-61">7.5 bus（采集引擎与 Modbus 客户端）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>ModbusClient.h</td><td><code>SerialSettings</code></td><td>串口参数（波特率、数据位、校验、停止位、解析结果 valid/error）</td></tr><tr><td>Formula.h</td><td><code>FormulaVar</code></td><td>公式变量（变量名 + 数值）</td></tr><tr><td>AcquisitionEngine.h</td><td><code>RegGroup</code> / <code>BlockPlan</code> / <code>ChannelPlan</code>（内部）</td><td>采集计划：寄存器组、块计划（含失败退避 fail_count/next_try_ms）、通道计划</td></tr></tbody></table>
+<h2 id="section-62">7.6 console（TCP 行命令控制台）</h2>
+<p>无文件级结构体（<code>handle_line</code> 内局部 <code>Row</code> 仅用于列对齐，不计）。</p>
+<h2 id="section-63">7.7 control（DO/DI 控制回路）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>ControlConfig.h</td><td><code>DOChannelConfig</code></td><td>DO 通道配置（do_no、命名、power_on、nc、status{"1","0"}、DI 确认参数）</td></tr><tr><td>ControlConfig.h</td><td><code>DIChannelConfig</code></td><td>DI 通道配置（di_no、命名、status 文本）</td></tr><tr><td>ControlConfig.h</td><td><code>ControlConfig</code></td><td>控制回路整体配置（端口、slave、型号、di_poll_interval_ms、confirm_poll_interval_ms、manual_override_ms、通道表）</td></tr><tr><td>ControlTypes.h</td><td><code>ControlIoValue</code></td><td>DO/DI 运行值（value、quality、ts_ms）</td></tr><tr><td>ControlTypes.h</td><td><code>ControlRequest</code></td><td>平台 → 控制命令（cmd_id、do_no、target、manual）</td></tr><tr><td>ControlTypes.h</td><td><code>ControlResult</code></td><td>控制 → 平台结果（cmd_id、ok、actual_di、err_code）</td></tr></tbody></table>
+<h2 id="section-64">7.8 snap（快照与计算）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>PointValue.h</td><td><code>PointValue</code></td><td>单点位运行值（raw / value / quality / ts_ms）</td></tr><tr><td>PointValue.h</td><td><code>AcquisitionFrame</code></td><td>采集帧：seq、ts、采集点位（不含计算点）</td></tr></tbody></table>
+<h2 id="section-65">7.9 sys（系统监控）</h2>
+<table><thead><tr><th>文件</th><th>结构体</th><th>说明</th></tr></thead><tbody><tr><td>SysMonitor.h</td><td><code>SysStatus</code></td><td>系统资源快照（CPU/内存/磁盘/负载/运行时长、disk_path、procs）</td></tr><tr><td>SysMonitor.cpp</td><td><code>CpuSample</code>（内部）</td><td>CPU 占用率采样的中间结构（Win/Linux 各一份）</td></tr></tbody></table>
+<h2 id="section-66">7.10 common</h2>
+<p>无结构体，仅共享枚举（如 <code>Quality</code>）。</p>
+<h1 id="section-67">8 构建、运行与测试</h1>
+<h2 id="section-68">8.1 构建</h2>
+<pre class="code-block">call "...\VC\Auxiliary\Build\vcvars64.bat"
+cmake --build D:\sitekeeper\out\build\x64-Debug</pre>
+<ul><li>Ninja 生成器，构建目录 <code>out/build/x64-Debug</code>，产物在 <code>out/Debug/</code>。</li><li>改动头文件里的结构体成员后，如遇启动时莫名的堆断言崩溃，先 <code>--clean-first</code> 全量重编（增量构建会留下旧布局的 .obj）。</li></ul>
+<h2 id="section-69">8.2 本地模拟器</h2>
+<pre class="code-block">out\Debug\modbus_sim.exe</pre>
+<ul><li>同时监听 <code>127.0.0.1:1502</code> 和 <code>1503</code> 两个 Modbus TCP 从站（数据不同）。</li><li>寄存器每请求递增（状态位/温度/电流），电压/功率为固定浮点（CDAB/ABCD 混用，便于验证字节序）。</li><li>8 路线圈（DO）+ 8 路离散输入（DI），DI 跟随 DO（执行器反馈模拟）。</li><li>收到写线圈（05/0F）时打印线圈号、值，以及 <code>DO=xxxxxxxx DI=xxxxxxxx</code> 位图（bit0 在最左）。</li></ul>
+<h2 id="section-70">8.3 运行</h2>
+<pre class="code-block">sitekeeper [配置文件] [运行秒数] [do_no] [0|1]
+out\Debug\sitekeeper.exe out\control_test.json 5 0 1</pre>
+<ul><li>前两个参数：配置、运行秒数（demo 循环，非守护进程）。</li><li>后三个参数可选：发起一次控制命令并打印 <code>ControlResult</code>。</li><li>配置路径解析：先按给定路径，找不到则在可执行文件上溯 8 层目录中查找。</li><li>demo：modbus 配置含根级 alarm 规则节；<code>app_config.json</code> 含 console / api 节。</li></ul>
+<h2 id="section-71">8.4 验证记录</h2>
+<table><thead><tr><th>日期</th><th>内容</th><th>结果</th></tr></thead><tbody><tr><td>2026-12-06</td><td>reconfigure + clean build（src 移动后 GLOB 缓存刷新）</td><td>0 错误</td></tr><tr><td>2026-12-06</td><td>demo 26s：电压高/低/恢复 ×3 循环（寄存器级 limit/linkage 旧模型）</td><td>告警与动作各一次/变化，DO2 复位、DO1 保持</td></tr><tr><td>2026-12-06</td><td>local 6s 回归</td><td>0 告警/联动输出，BCD 123456、功率 12.34 正常</td></tr><tr><td>2026-12-06</td><td>错误配置：规则引用不存在的寄存器</td><td>启动失败，报错 <code>通道 'c1' 中找不到寄存器 name 'vv'</code></td></tr><tr><td>2026-12-08</td><td>根级 alarm 规则重构（寄存器级 limit/alarm 与根级 linkage 移除）</td><td>代码完成，待构建与真机回归</td></tr><tr><td>2026-12-08</td><td>规则增加 code、delay 延时确认</td><td>代码完成，待构建与回归</td></tr><tr><td>2026-12-09</td><td>联动失败退避、同 DO 反向 target 加载期拦截、恢复前置同 DO active 检查；控制侧回读短重试与锁拆分</td><td>构建通过，ctest 26 项全部通过</td></tr><tr><td>12-05 记录</td><td>双端口采集合并进快照无互抹、preset 回退、DO 写入 + DI 确认、DO/DI 位图</td><td>已验证；OFF 确认修复构建后需补一次回归验证</td></tr></tbody></table>
+<h1 id="section-72">9 完成度与后续路线</h1>
+<h2 id="section-73">9.1 已完成</h2>
+<ul><li>配置解析/校验、通道 id 自动分配、byte_order preset（三级回退）。</li><li>点表编译（bits 展开、by_channel 索引）、编译点表打印。</li><li>多端口采集引擎（独立线程、批量读、解码、质量码、整帧回调）与 SnapshotStore 合并。</li><li>公式引擎（mathexpr 求值，非有限结果置 Bad）、断线重连（连续整轮失败 3 次 → close + 5s/30s 退避重开）。</li><li>ControlLoop（写线圈 + 写后回读校验 + DI 确认 + 常态轮询 + 位图）、上电恢复、nc 常闭换算、人工优先窗口、通讯失败自愈、锁拆分。</li><li>告警判定/服务/现场联动（根级 alarm 规则、delay 延时确认、联动失败退避、同 DO 冲突拦截）。</li><li>console（TCP 行命令：get snap / ctl / help）与 HTTP/SSE API。</li><li>BCD 解码、OFF 确认修复。</li><li>模拟器（双从站 + DO/DI 镜像 + 控制数据打印）。</li></ul>
+<h2 id="section-74">9.2 待办（按依赖排序）</h2>
+<ol><li>decimals 舍入：与上传一起做（格式化的最后一步）。</li><li>通讯模块（MQTT）：上传用 <code>SnapshotStore.all()</code> + TagTable 元数据；控制命令入口需异步队列（accepted → done），禁止在通讯线程直接 <code>execute()</code>。</li><li>OfflineCache：目前为壳，依赖上传失败路径。</li><li>防抖/迟滞：告警等级按瞬时值判定，待现场需求。</li><li>仪器指令 / autoreset（脉冲/点动）：最后做，等平台下行协议明确；现场设备均为保持型，暂不实现。</li><li>DI 确认失败重试、联动上传实现等后续方向。</li></ol>
+<h2 id="section-75">9.3 已知问题与遗留</h2>
+<ul><li><code>states_register</code> 解析后未使用（遗留字段）。</li><li><code>version</code> 未校验（仅信息）。</li><li>bits 点位的 <code>BitConfig::name</code>/<code>label</code> 未进入 TagDef（打印时从 <code>reg-&gt;bits</code> 查找；上传/报警需要时再扩展 TagCompiler）。</li><li>demo 告警规则未监控公式点；需要验证时可加一条 <code>min</code> 规则。</li><li>规划目录名（<code>loop/</code>、<code>cache/</code>、<code>rules/</code>）与实际目录（<code>control/</code>、<code>snap/</code> 等）不一致。</li></ul>
+<h1 id="section-76">附录 A 关键代码索引</h1>
+<table><thead><tr><th>内容</th><th>文件</th></tr></thead><tbody><tr><td>配置结构体与枚举</td><td><code>src/tag/ModbusConfig.h</code></td></tr><tr><td>配置解析 / preset 回退 / 校验</td><td><code>src/tag/ModbusConfig.cpp</code></td></tr><tr><td>点表编译</td><td><code>src/tag/TagCompiler.cpp</code></td></tr><tr><td>运行期 tag 定义</td><td><code>src/tag/TagDef.h</code></td></tr><tr><td>采集计划与轮询</td><td><code>src/bus/AcquisitionEngine.cpp</code></td></tr><tr><td>寄存器解码（含 BCD）</td><td><code>src/bus/Decode.cpp</code></td></tr><tr><td>公式接口与编译缓存</td><td><code>src/bus/Formula.cpp</code></td></tr><tr><td>Modbus 帧层</td><td><code>src/bus/ModbusClient.cpp</code></td></tr><tr><td>运行值 / 帧结构</td><td><code>src/snap/PointValue.h</code></td></tr><tr><td>快照合并</td><td><code>src/snap/SnapshotStore.cpp</code></td></tr><tr><td>离线缓存（壳）</td><td><code>src/snap/OfflineCache.h</code></td></tr><tr><td>控制配置结构</td><td><code>src/control/ControlConfig.h</code></td></tr><tr><td>控制类型（IO 值 / 请求 / 结果）</td><td><code>src/control/ControlTypes.h</code></td></tr><tr><td>控制回路（写线圈 + 确认 + 轮询）</td><td><code>src/control/ControlLoop.cpp</code></td></tr><tr><td>告警判定</td><td><code>src/alarm/AlarmEvaluator.cpp</code></td></tr><tr><td>告警服务门面</td><td><code>src/alarm/AlarmService.cpp</code></td></tr><tr><td>现场联动</td><td><code>src/alarm/LinkageController.cpp</code></td></tr><tr><td>console 服务（含 ctl）</td><td><code>src/console/ConsoleServer.cpp</code></td></tr><tr><td>HTTP API（含 SSE 与控制）</td><td><code>src/api/ApiServer.cpp</code></td></tr><tr><td>系统资源监控</td><td><code>src/sys/SysMonitor.cpp</code></td></tr><tr><td>组装接线（注入 executor / 轮询线程）</td><td><code>src/app/AppManager.cpp</code></td></tr><tr><td>对外配置（console / api 节）</td><td><code>src/app/AppConfig.h</code></td></tr><tr><td>程序入口 / CLI</td><td><code>src/sitekeeper.cpp</code></td></tr><tr><td>模拟器（双从站 + DO/DI 镜像）</td><td><code>tools/modbus_sim.cpp</code></td></tr></tbody></table>
+<h1 id="section-77">附录 B 最小配置示例（单端口采集 + 控制）</h1>
+<pre class="code-block">{
+  "version": "1.0",
+  "byte_order_presets": { "FLOAT": "CDAB" },
+  "ports": [
+    {
+      "port_label": "A",
+      "port_name": "127.0.0.1:1502",
+      "port_settings": "tcp",
+      "poll_interval_ms": 1000,
+      "channels": [
+        {
+          "name": "模拟设备",
+          "slave_id": 1,
+          "blocks": [
+            {
+              "start_addr": 2,
+              "length": 2,
+              "registers": [
+                { "offset": 0, "length": 2, "name": "电压", "type": "float", "unit": "V" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "control": {
+    "port_label": "C",
+    "port_name": "127.0.0.1:1503",
+    "port_settings": "tcp",
+    "slave_id": 1,
+    "di_poll_interval_ms": 1000,
+    "do_channels": [
+      { "do_no": 0, "name": "开关1", "confirm": { "di": 0, "status": "on" }, "confirm_timeout_ms": 2000 }
+    ],
+    "di_channels": [
+      { "di_no": 0, "name": "反馈1", "status": { "1": "运行", "0": "停止" } }
+    ]
+  }
+}</pre>
+<h1 id="section-78">附录 C 硬件通讯协议参考</h1>
+<p>控制回路的 DO/DI 通道对应现场串口继电器控制器，协议细节见 <code>docs/</code> 下两份协议文档：</p>
+<table><thead><tr><th>文档</th><th>对应型号</th><th>说明</th></tr></thead><tbody><tr><td>8路串口继电器控制器_通讯协议_智能体版.md</td><td>默认 8 路（<code>model</code> 留空）</td><td>8 路线圈（DO）+ 8 路离散输入（DI），FC02 读 8 点</td></tr><tr><td>4路串口继电器控制器_通讯协议_智能体版.md</td><td><code>ZQWL-IO-CN1R4</code></td><td>4 路，FC02 只读 4 点，DO 仅 0~3；不存在的通道缓存 <code>quality</code> 恒为 <code>Bad</code></td></tr></tbody></table>
+<p>本报告不重复协议报文细节，接线与寄存器地址以对应协议文档与现场配置为准。</p>
+<p>—— 本报告由 <code>docs/</code> 下各功能模块设计报告整理，字段与行为细节以各模块设计文档及源码为准。</p>
+</section>
+</body>
+</html>
