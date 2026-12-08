@@ -23,7 +23,8 @@ AlarmService::~AlarmService() {
 
 bool AlarmService::start(const ModbusConfig& config, const CompiledTags& tags,
                          ValuesSource values, EventCallback on_event,
-                         Executor executor, DOStateRead read_do, std::string& error) {
+                         Executor executor, DOStateRead read_do,
+                         ManualCheck manual_override, std::string& error) {
     error.clear();
     if (running_) {
         error = "告警模块已在运行";
@@ -43,7 +44,8 @@ bool AlarmService::start(const ModbusConfig& config, const CompiledTags& tags,
             std::cout << "联动未启动：控制回路不可用\n";
         }
         else if (!linkage_.start(config, std::move(executor),
-                                 std::move(read_do), error)) {
+                                 std::move(read_do), std::move(manual_override),
+                                 error)) {
             evaluator_.reset();
             return false;
         }

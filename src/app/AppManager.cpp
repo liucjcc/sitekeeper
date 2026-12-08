@@ -139,11 +139,15 @@ bool AppManager::start(const std::string& config_path, const std::string& app_co
 
 	AlarmService::Executor executor;
 	AlarmService::DOStateRead read_do;
+	AlarmService::ManualCheck manual_check;
 	if (control_.running()) {
 		executor = [this](const ControlRequest& request) {
 			return control_.execute(request);
 		};
-		read_do = [this](uint8_t do_no) { return control_.do_state(do_no); };
+		read_do = [this](uint8_t do_no) { return control_.logical_do(do_no); };
+		manual_check = [this](uint8_t do_no) {
+			return control_.manual_override_until(do_no) > 0;
+		};
 	}
 
 	std::string alarm_err;
@@ -165,7 +169,7 @@ bool AppManager::start(const std::string& config_path, const std::string& app_co
 			std::cout << line.str();
 			api_.push_alarm(state);          // SSE event: alarm（api 未启动时进队列暂存）
 		},
-		executor, read_do, alarm_err);
+		executor, read_do, manual_check, alarm_err);
 	if (!alarm_ok) {
 		error = alarm_err;
 		return false;
@@ -173,8 +177,14 @@ bool AppManager::start(const std::string& config_path, const std::string& app_co
 
 	if (app_config_.has_console()) {
 		std::string console_err;
+		ConsoleServer::OverrideClear override_clear;
+		if (control_.running()) {
+			override_clear = [this](uint8_t do_no) {
+				control_.clear_manual_override(do_no);
+			};
+		}
 		if (!console_.start(app_config_.console().port, compiled_, modbus_config_, config_path_,
-			[this] { return snap_.all(); }, executor, console_err)) {
+			[this] { return snap_.all(); }, executor, override_clear, console_err)) {
 			std::cout << "console 启动失败: " << console_err << "\n";
 		}
 	}
@@ -359,7 +369,7 @@ void AppManager::print_control() {
 	}
 	std::cout << "\n  DO:";
 	for (int i = 0; i < ControlLoop::kIoCount; ++i) {
-		const ControlIoValue value = control_.do_state(static_cast<uint8_t>(i));
+		const ControlIoValue value = control_.logical_do(static_cast<uint8_t>(i));
 		std::cout << " " << i << "=" << (value.value ? 1 : 0);
 		if (value.quality != Quality::Good) {
 			std::cout << "(" << quality_name(value.quality) << ")";

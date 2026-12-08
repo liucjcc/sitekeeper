@@ -112,11 +112,11 @@ namespace ConfigTool.Services
                 ["do"] = doNo,
                 ["power"] = power,
             });
-            log?.Invoke($">> POST /api/v1/ctl  do={doNo} power={power}  cmd_id={cmdId}");
+            log?.Invoke($">> POST /api/v1/control  do={doNo} power={power}  cmd_id={cmdId}");
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                using var request = CreateRequest(HttpMethod.Post, "/api/v1/ctl");
+                using var request = CreateRequest(HttpMethod.Post, "/api/v1/control");
                 request.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 using var response = await _http.SendAsync(request, cts.Token);
                 string body = await response.Content.ReadAsStringAsync(cts.Token);

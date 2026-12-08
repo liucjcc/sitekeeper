@@ -163,7 +163,8 @@ ConsoleServer::~ConsoleServer() {
 
 bool ConsoleServer::start(int port, const CompiledTags& tags, const ModbusConfig& config,
                           const std::string& config_path,
-                          ValuesSource values, Executor executor, std::string& error) {
+                          ValuesSource values, Executor executor,
+                          OverrideClear override_clear, std::string& error) {
     error.clear();
     if (running_) {
         error = "console 已在运行";
@@ -209,6 +210,7 @@ bool ConsoleServer::start(int port, const CompiledTags& tags, const ModbusConfig
     config_path_ = config_path;
     values_ = std::move(values);
     executor_ = std::move(executor);
+    override_clear_ = std::move(override_clear);
     listen_fd_ = static_cast<std::intptr_t>(fd);
     client_fd_ = -1;
     stop_ = false;
@@ -307,7 +309,8 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
               "  get control         control 配置（型号/端口/DO/DI）\r\n"
               "  get alarm           报警规则配置\r\n"
               "  get sys             系统资源（CPU/内存/磁盘/负载）\r\n"
-              "  ctl do=<0..7> <0|1> 控制 DO（先回 accepted，DI 确认后回 done）\r\n"
+              "  ctl do=<0..7> <0|1> 控制 DO（逻辑 on/off，nc 自动换算；确认后回 done）\r\n"
+              "  ctl release do=<0..7> 清除人工优先窗口（联动立即恢复纠偏）\r\n"
               "  get config          下载配置文件（OK config <n> 后紧跟 n 字节原文）\r\n"
               "  put config <n>      上传配置文件（命令后紧跟 n 字节原文）\r\n"
               "  help                命令列表\r\n");
@@ -408,9 +411,15 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
                     << " " << ch.name
                     << " " << (ch.label.empty() ? "-" : ch.label)
                     << " power_on=" << ch.power_on
-                    << " confirm_di=" << ch.confirm_di
-                    << " confirm_value=" << ch.confirm_value
-                    << " timeout_ms=" << ch.confirm_timeout_ms
+                    << " nc=" << (ch.nc ? 1 : 0)
+                    << " confirm=";
+                if (ch.confirm_di < 0) {
+                    out << "none";
+                } else {
+                    out << "di" << ch.confirm_di << "/"
+                        << (ch.confirm_value != 0 ? "on" : "off");
+                }
+                out << " timeout_ms=" << ch.confirm_timeout_ms
                     << "\r\n";
             }
             for (const auto& ch : ctl.di_channels) {
@@ -563,6 +572,19 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
         std::string do_token;
         std::string value_token;
         in >> do_token >> value_token;
+        if (do_token == "release") {
+            int rel_no = -1;
+            if (value_token.compare(0, 3, "do=") == 0) {
+                rel_no = parse_int(value_token.substr(3));
+            }
+            if (rel_no < 0 || rel_no >= kDoCount || !override_clear_) {
+                reply(client, "ERR usage: ctl release do=<0..7>\r\n");
+                return;
+            }
+            override_clear_(static_cast<uint8_t>(rel_no));
+            reply(client, "OK release do=" + std::to_string(rel_no) + "\r\n");
+            return;
+        }
         int do_no = -1;
         if (do_token.compare(0, 3, "do=") == 0) {
             do_no = parse_int(do_token.substr(3));
@@ -583,6 +605,7 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
         request.cmd_id = cmd_id;
         request.do_no = static_cast<uint8_t>(do_no);
         request.target = (target != 0);
+        request.manual = true;
         const ControlResult result = executor_(request);
 
         std::ostringstream out;

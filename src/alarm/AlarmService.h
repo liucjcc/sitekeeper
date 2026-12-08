@@ -25,6 +25,7 @@ public:
     using EventCallback = AlarmEvaluator::AlarmCallback;
     using Executor = LinkageController::Executor;
     using DOStateRead   = LinkageController::DOStateRead;
+    using ManualCheck   = LinkageController::ManualCheck;
 
     AlarmService() = default;
 
@@ -44,12 +45,14 @@ public:
      * @param[in]  on_event 告警等级变化回调（打印/上传用），可为空。
      * @param[in]  executor 控制执行器；有联动规则时必须提供。
      * @param[in]  read_do  DO 状态读取器；有联动规则时必须提供。
+     * @param[in]  manual_override 人工优先窗口检查（为空 = 联动不跳过）。
      * @param[out] error    失败原因。
      * @return 成功返回 true。
      */
 	bool start(const ModbusConfig& config, const CompiledTags& tags,
 		ValuesSource values, EventCallback on_event,
-        Executor executor, DOStateRead read_do, std::string& error);
+        Executor executor, DOStateRead read_do, ManualCheck manual_override,
+        std::string& error);
 
     /**
      * @brief 停止扫描线程与联动（可重复调用）。

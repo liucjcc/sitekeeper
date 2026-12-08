@@ -15,7 +15,8 @@
 
 // 现场联动：报警规则（带 linkage）触发 → 控制 DO。
 // 触发保持期间持续纠偏（人工关了会被重新打开）；恢复按规则的 restore
-// 决定是否写反向值复位（一次性动作）。
+// 决定是否写反向值复位（一次性动作）。复位待办只在成功（或已在目标位）
+// 后消费：人工优先窗口跳过、执行失败都会保留并按 2s/5s/15s/60s 退避补发。
 // on_alarm() 由采集线程调用，只更新状态不阻塞；所有命令在内部工作线程执行
 // （execute() 最长阻塞到 DI 确认超时），组件之间通过注入回调解耦。
 class LinkageController
@@ -23,6 +24,7 @@ class LinkageController
 public:
     using Executor    = std::function<ControlResult(const ControlRequest&)>;
     using DOStateRead = std::function<ControlIoValue(uint8_t)>;
+    using ManualCheck = std::function<bool(uint8_t)>;   // true = 该路处于人工优先窗口
 
     LinkageController() = default;
 
@@ -38,12 +40,13 @@ public:
      * @brief 收集配置中启用且带 linkage 的报警规则，启动纠偏线程。
      * @param[in]  config   已加载的配置，生命周期须长于本对象。
      * @param[in]  executor 控制执行器（通常包 ControlLoop::execute）。
-     * @param[in]  read_do  DO 状态读取器（通常包 ControlLoop::do_state）。
+     * @param[in]  read_do  DO 逻辑态读取器（通常包 ControlLoop::logical_do）。
+     * @param[in]  manual_override 人工优先窗口检查（为空 = 不启用跳过）。
      * @param[out] error    失败原因。
      * @return 成功返回 true。
      */
     bool start(const ModbusConfig& config, Executor executor, DOStateRead read_do,
-               std::string& error);
+               ManualCheck manual_override, std::string& error);
 
     /**
      * @brief 停止纠偏线程（可重复调用）。
@@ -62,6 +65,8 @@ private:
         uint32_t   rule_index = 0;
         bool       active = false;              // 当前处于报警（level != None）
         bool       restore_pending = false;     // 告警刚恢复且规则要求复位
+        int        fail_count = 0;              // 连续失败次数（动作/复位共用，成功清零）
+        int64_t    next_try_ms = 0;             // 退避截止（epoch ms，0 = 可立即执行）
     };
 
     /**
@@ -77,6 +82,7 @@ private:
     std::vector<Rule> rules_;
     Executor executor_;
     DOStateRead read_do_;
+    ManualCheck manual_override_;
     std::thread thread_;
     std::mutex mutex_;
     std::condition_variable cv_;

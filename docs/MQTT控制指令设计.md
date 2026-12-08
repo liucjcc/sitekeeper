@@ -70,12 +70,12 @@ QoS1；root 默认 `qdrgdz`。
  "Result":[{"name":"do0","address":7217,"type":"UINT16","value":1,"op":"w"}],"Timestamp":...}
 ```
 
-失败：`Status:"error"`，`Message` 取 `"device busy"` / `"invalid param"` / `"write failed"` / `"execution timeout"`。
+失败：`Status:"error"`，`Message` 取 `"device busy"` / `"invalid param"` / `"write failed"` / `"do readback failed"` / `"di read failed"` / `"execution timeout"`。
 `Result` 超过 8KB 不发（平台会丢弃并告警）。
 
 ## 5. 执行与可靠性规则
 
-- 流程：解析校验 → 幂等查重 → DO 忙锁 → 立即 `ack` → 写 → DI 回读确认（默认 2s，可配）→ `done`；任一步失败 → `error`。
+- 流程：解析校验 → 幂等查重 → DO 忙锁 → 立即 `ack` → 写 → DO 回读校验 → DI 回读确认（默认 2s，可配）→ `done`；任一步失败 → `error`。
 - 设备侧执行超时默认 5s，必须显著小于平台 60s 指令超时与 UI 120s 等待上限。
 - 幂等：缓存最近 64 条 `commandId` 的结果（TTL 10 分钟），重复下发只重发缓存回执，不重复执行。
 - 忙锁：单个 DO 同时只允许一条指令，忙则 `error "device busy"`；与平台设备锁形成双保险。
@@ -91,7 +91,10 @@ QoS1；root 默认 `qdrgdz`。
 
 ## 6. 与现有 console / 未来 HTTP 的关系
 
-- console `ctl do=n value=v`、`POST /api/v1/ctl {"cmd_id","do","power"}`（power 取 on/off，内部映射 value 1/0）、MQTT 下行，统一映射为内部任务 `ControlJob{cmdId, do, value, pulse}`，走同一执行器和状态机。
+- console `ctl do=n value=v`、`POST /api/v1/control {"cmd_id","do","power"}`（power 取 on/off，内部映射 value 1/0）、MQTT 下行，统一映射为内部任务 `ControlJob{cmdId, do, value, pulse}`，走同一执行器和状态机。
+- 各入口的 value/power 均为**设备逻辑语义**；`nc` 物理换算只在 ControlLoop 执行。
+- 人工优先窗口（`manual_override_ms`）：console / HTTP（HMI、ConfigTool）均属人工命令，写成功即开窗；MQTT 为平台自动通道，`manual=false`，不开窗（2026-12-09 决策）。
+- `pulse`（点动）暂缓：现场控制设备均为保持型，P0-4 不做（2026-12-08 决定）；MQTT 接入若遇平台 `autoreset` 需求再实现。
 - `cmd_id` 来源：console 自动生成、HTTP 由客户端传入、MQTT 用平台 `commandId`。
 - 动环数据/历史仍走 `up/data`、`up/history`，与控制链路解耦。
 

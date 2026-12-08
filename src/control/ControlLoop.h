@@ -52,8 +52,9 @@ public:
     /**
      * @brief 同步执行一条控制命令：写 DO 并等待 DI 反馈。
      *
-     * 持锁执行，最长阻塞 confirm_timeout_ms；通讯线程禁止直接调用，
-     * 须经命令队列异步投递。
+     * 持总线锁执行，最长阻塞 confirm_timeout_ms；通讯线程禁止直接调用，
+     * 须经命令队列异步投递。缓存读取接口（di/do_state/logical_do/位图）
+     * 只持缓存锁，确认期间不被阻塞。
      *
      * @param[in] request 命令请求。
      * @return 执行结果（含错误码与最后读到的反馈值）。
@@ -84,11 +85,28 @@ public:
     ControlIoValue di(uint8_t di_no) const;
 
     /**
-     * @brief 读取一个 DO 缓存值。
+     * @brief 读取一个 DO 缓存值（物理线圈原值）。
      * @param[in] do_no 逻辑通道号 0..7。
      * @return 缓存值；越界返回默认 Bad 值。
      */
     ControlIoValue do_state(uint8_t do_no) const;
+
+    /**
+     * @brief 读取一个 DO 逻辑态（设备开/关 = 物理值 XOR nc）。
+     * @param[in] do_no 逻辑通道号 0..7。
+     * @return 逻辑值；越界返回默认 Bad 值。
+     */
+    ControlIoValue logical_do(uint8_t do_no) const;
+
+    /**
+     * @brief 人工优先窗口截止时间（epoch ms；0 = 无窗口或已过期）。
+     */
+    int64_t manual_override_until(uint8_t do_no) const;
+
+    /**
+     * @brief 清除人工优先窗口（允许联动立即恢复纠偏）。
+     */
+    void clear_manual_override(uint8_t do_no);
 
     /**
      * @brief 8 路 DI 位图（bit n = 通道 n），用于上报平台实时显示。
@@ -96,7 +114,7 @@ public:
     uint16_t di_mask() const;
 
     /**
-     * @brief 8 路 DO 位图（bit n = 通道 n），用于上报平台实时显示。
+     * @brief 8 路 DO 逻辑位图（bit n = 通道 n，已按 nc 换算）。
      */
     uint16_t do_mask() const;
 
@@ -112,8 +130,9 @@ private:
     void save_state() const;
 
     /**
-     * @brief 读取状态文件中的 DO 值（持锁调用）。
-     * @param[out] values 8 路值（缺失/损坏的行按 false 处理）。
+     * @brief 读取状态文件中的 DO 逻辑值（持锁调用）。
+     *        首行 "v2" 表示逻辑态；旧格式无标记，按物理态换算。
+     * @param[out] values 8 路逻辑值（缺失/损坏的行按 false 处理）。
      * @return 读到任意一路返回 true。
      */
     bool load_state(std::array<bool, kIoCount>& values) const;
@@ -124,6 +143,11 @@ private:
      * @return 命中返回指针；未配置返回 nullptr。
      */
     const DOChannelConfig* find_do(uint8_t do_no) const;
+
+    /**
+     * @brief 通道常闭配置（未配置返回 false）。
+     */
+    bool channel_nc(uint8_t do_no) const;
 
     /**
      * @brief 按 port_settings 建立 RTU 或 TCP 连接。
@@ -155,6 +179,19 @@ private:
     bool write_do(uint8_t do_no, bool value);
 
     /**
+     * @brief 写后回读单个线圈，用于写校验（功能码 01）。
+     * @param[in]  do_no 逻辑通道号。
+     * @param[out] value 回读值。
+     * @return 读取成功返回 true。
+     */
+    bool read_do_bit(uint8_t do_no, bool& value);
+
+    /**
+     * @brief 当前型号实际存在的 IO 通道数（ZQWL-IO-CN1R4 为 4，其余 8）。
+     */
+    int io_count() const;
+
+    /**
      * @brief 读失败时把 DI 缓存质量置为 Timeout（值保留，已为 Bad 的不变）。
      */
     void mark_di_timeout();
@@ -163,6 +200,16 @@ private:
      * @brief 读失败时把 DO 缓存质量置为 Timeout（值保留，已为 Bad 的不变）。
      */
     void mark_do_timeout();
+
+    /**
+     * @brief 总线操作失败：DI/DO 置 Timeout，首次中断打印一次，并按 5s 间隔限频重连。
+     */
+    void note_bus_failure();
+
+    /**
+     * @brief 总线操作成功：中断状态恢复时打印一次恢复日志。
+     */
+    void note_bus_success();
 
     /**
      * @brief 读取单个 DI 位并顺带刷新整套 DI 缓存。
@@ -175,8 +222,12 @@ private:
     ControlConfig config_;
     ModbusClient client_;
     std::string state_path_;            // DO 状态落盘路径（空 = 不落盘）
-    mutable std::mutex mutex_;
+    std::mutex bus_mutex_;              // 串行化总线事务（execute / 轮询 / 重连）
+    mutable std::mutex cache_mutex_;    // 保护 config_/state_path_ 与 DI/DO 缓存（读者短持）
     std::array<ControlIoValue, kIoCount> di_cache_;
     std::array<ControlIoValue, kIoCount> do_cache_;
+    std::array<std::atomic<int64_t>, kIoCount> override_until_;   // 人工优先窗口截止
     std::atomic_bool running_;
+    bool link_down_ = false;            // 控制口通讯中断（bus_mutex_ 保护）
+    int64_t last_reconnect_ms_ = 0;     // 上次重连尝试时刻（限频，bus_mutex_ 保护）
 };

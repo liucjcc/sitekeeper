@@ -21,7 +21,8 @@
 //                       等宽字体终端（如新宋体/SimSun）中列可直接对齐。
 //   get sys             返回系统资源快照（CPU/内存/磁盘/运行时长/负载），
 //                       CPU 占用需约 200ms 采样窗口。
-//   ctl do=<0..7> <0|1> 控制 DO；先回 accepted，DI 确认后回 done
+//   ctl do=<0..7> <0|1> 控制 DO（逻辑语义，nc 自动换算）；先回 accepted，DI 确认后回 done
+//   ctl release do=<0..7> 清除该路人工优先窗口，联动立即恢复纠偏
 //   get config          下载当前配置文件：先回 "OK config <n>\r\n"，紧跟 n 字节原文
 //   put config <n>      上传配置文件：命令后紧跟 n 字节原文；校验通过后
 //                       备份为 .bak 并原子替换，回 OK saved；失败回 ERR 原因
@@ -31,8 +32,9 @@
 class ConsoleServer
 {
 public:
-    using ValuesSource = std::function<std::vector<PointValue>()>;
-    using Executor     = std::function<ControlResult(const ControlRequest&)>;
+    using ValuesSource  = std::function<std::vector<PointValue>()>;
+    using Executor      = std::function<ControlResult(const ControlRequest&)>;
+    using OverrideClear = std::function<void(uint8_t)>;
 
     ConsoleServer() = default;
 
@@ -53,12 +55,14 @@ public:
      * @param[in]  config_path 配置文件路径（get/put config 读写，内部拷贝保存）。
      * @param[in]  values      快照值提供者（通常包 SnapshotStore::all）。
      * @param[in]  executor    控制执行器；为空时 ctl 命令返回不可用。
+     * @param[in]  override_clear 人工优先窗口清除（为空时 ctl release 不可用）。
      * @param[out] error       失败原因（端口被占用等）。
      * @return 成功返回 true。
      */
     bool start(int port, const CompiledTags& tags, const ModbusConfig& config,
                const std::string& config_path,
-               ValuesSource values, Executor executor, std::string& error);
+               ValuesSource values, Executor executor, OverrideClear override_clear,
+               std::string& error);
 
     /**
      * @brief 关闭监听与当前连接并停止服务线程（可重复调用）。
@@ -103,6 +107,7 @@ private:
     std::string config_path_;
     ValuesSource values_;
     Executor executor_;
+    OverrideClear override_clear_;
     std::thread thread_;
     std::intptr_t listen_fd_ = -1;
     std::atomic<std::intptr_t> client_fd_{-1};

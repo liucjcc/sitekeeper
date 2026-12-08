@@ -12,7 +12,7 @@ struct DOChannelConfig {
     std::string name;                       // 英文标识
     std::string label;                      // 中文显示名（可空）
     std::string power_on = "off";           // 上电恢复：off(断开) / on(闭合) / last(断电前状态)
-    bool        nc = false;                 // 常闭接线：true = 逻辑开对应线圈断开（线圈值 = 逻辑值 XOR nc，仅 API power 换算）
+    bool        nc = false;                 // 常闭接线：true = 逻辑开对应线圈断开（物理 = 逻辑 XOR nc，ControlLoop 统一换算）
     std::string on_text;                    // 值 1 的显示文本（status."1"，可空）
     std::string off_text;                   // 值 0 的显示文本（status."0"，可空）
     int         confirm_di = -1;            // 对应反馈 DI（confirm.di）；-1 = 无反馈
@@ -38,6 +38,7 @@ struct ControlConfig {
     int         di_start_addr = 0;              // 逻辑 di_no 对应的离散输入起始地址
     int         di_poll_interval_ms = 1000;     // DI 常态轮询周期
     int         confirm_poll_interval_ms = 150; // 等待反馈时的提速周期
+    int         manual_override_ms = 600000;    // 人工命令优先窗口；0 = 关闭
     std::vector<DOChannelConfig> do_channels;
     std::vector<DIChannelConfig> di_channels;
 };

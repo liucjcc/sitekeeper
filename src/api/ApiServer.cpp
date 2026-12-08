@@ -44,13 +44,14 @@ const char* quality_text(Quality quality) {
     return "Bad";
 }
 
-// 控制错误码 → 平台错误文案（docs/设备控制指令设计.md §4）
+// 控制错误码 → 平台错误文案（docs/MQTT控制指令设计.md §4）
 const char* control_error_text(ControlError err) {
     switch (err) {
     case ControlError::None:           return "ok";
     case ControlError::NotRunning:     return "control not running";
     case ControlError::NoChannel:      return "invalid param";
     case ControlError::DoWriteFailed:  return "write failed";
+    case ControlError::DoReadbackFailed: return "do readback failed";
     case ControlError::DiReadFailed:   return "di read failed";
     case ControlError::ConfirmTimeout: return "execution timeout";
     }
@@ -259,11 +260,26 @@ void ApiServer::setup_routes() {
                      set_json(res, body);
                  });
 
+    server_->Get("/api/v1/config",
+        [this](const httplib::Request&, httplib::Response& res) {
+            handle_config_get(res);
+        });
+
+    server_->Put("/api/v1/config",
+        [this](const httplib::Request& req, httplib::Response& res) {
+            handle_config_put(req, res);
+        });
+
     server_->Get("/api/v1/control",
                  [this](const httplib::Request&, httplib::Response& res) {
                      res.set_content(build_control_json(),
                                      "application/json; charset=utf-8");
                  });
+
+    server_->Post("/api/v1/control",
+        [this](const httplib::Request& req, httplib::Response& res) {
+            handle_control_post(req, res);
+        });
 
     server_->Get("/api/v1/alarm",
                  [this](const httplib::Request&, httplib::Response& res) {
@@ -271,17 +287,7 @@ void ApiServer::setup_routes() {
                                      "application/json; charset=utf-8");
                  });
 
-    server_->Get("/api/v1/config",
-                 [this](const httplib::Request&, httplib::Response& res) {
-                     handle_config_get(res);
-                 });
-
-    server_->Put("/api/v1/config",
-                 [this](const httplib::Request& req, httplib::Response& res) {
-                     handle_config_put(req, res);
-                 });
-
-    server_->Get("/api/v1/sys",
+    server_->Get("/api/v1/sysinfo",
                  [this](const httplib::Request&, httplib::Response& res) {
                      SysStatus status;
                      std::string error;
@@ -350,14 +356,11 @@ void ApiServer::setup_routes() {
                          [this](bool) { stream_clients_.fetch_sub(1); });
                  });
 
-    server_->Post("/api/v1/ctl",
-                  [this](const httplib::Request& req, httplib::Response& res) {
-                      handle_ctl(req, res);
-                  });
+
 
     server_->Get(R"(/api/v1/ctl/([^/]+))",
                  [this](const httplib::Request& req, httplib::Response& res) {
-                     handle_ctl_query(req, res);
+                     handle_control_query(req, res);
                  });
 }
 
@@ -449,7 +452,7 @@ void ApiServer::handle_config_put(const httplib::Request& req, httplib::Response
     set_json(res, body);
 }
 
-void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) {
+void ApiServer::handle_control_post(const httplib::Request& req, httplib::Response& res) {
     json body;
     std::string cmd_id;
     int do_no = -1;
@@ -510,16 +513,8 @@ void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) 
 
     ControlRequest request;
     request.do_no = static_cast<uint8_t>(do_no);
-    bool nc = false;
-    if (config_ != nullptr && config_->has_control()) {
-        for (const auto& ch : config_->control().do_channels) {
-            if (ch.do_no == do_no) {
-                nc = ch.nc;
-                break;
-            }
-        }
-    }
-    request.target = ((power == "on") != nc);  // 逻辑开 XOR nc → 物理线圈值
+    request.target = (power == "on");          // 逻辑语义，nc 由 ControlLoop 换算
+    request.manual = true;                     // HTTP 视为人工命令，开启人工优先窗口
     const ControlResult result = executor_(request);
 
     json result_body;
@@ -558,7 +553,7 @@ void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) 
     res.set_content(text, "application/json; charset=utf-8");
 }
 
-void ApiServer::handle_ctl_query(const httplib::Request& req, httplib::Response& res) {
+void ApiServer::handle_control_query(const httplib::Request& req, httplib::Response& res) {
     if (req.matches.size() < 2) {
         set_json(res, error_body("not found"), 404);
         return;
@@ -630,16 +625,18 @@ std::string ApiServer::build_snap_json() const {
             di.push_back(std::move(item));
 
             const ControlIoValue do_value = control_->do_state(no);
+            const DOChannelConfig* do_ch =
+                control_cfg != nullptr ? find_do_channel(*control_cfg, no) : nullptr;
+            const bool do_logical = do_value.value != (do_ch != nullptr && do_ch->nc);
             json do_item;
-            do_item["value"] = do_value.value ? 1 : 0;
+            do_item["value"] = do_logical ? 1 : 0;    // 逻辑态
+            do_item["raw"] = do_value.value ? 1 : 0;  // 物理线圈原值
             do_item["quality"] = quality_text(do_value.quality);
             do_item["ts"] = do_value.ts_ms;
-            if (control_cfg != nullptr) {
-                const DOChannelConfig* ch = find_do_channel(*control_cfg, no);
-                if (ch != nullptr) {
-                    do_item["name"] = ch->name;
-                    do_item["label"] = ch->label;
-                }
+            do_item["override_until"] = control_->manual_override_until(no);
+            if (do_ch != nullptr) {
+                do_item["name"] = do_ch->name;
+                do_item["label"] = do_ch->label;
             }
             do_list.push_back(std::move(do_item));
         }
@@ -673,6 +670,13 @@ std::string ApiServer::build_control_json() const {
             item["name"] = ch.name;
             item["label"] = ch.label;
             item["power_on"] = ch.power_on;
+            item["nc"] = ch.nc;
+            if (ch.confirm_di >= 0) {
+                json confirm;
+                confirm["di"] = ch.confirm_di;
+                confirm["status"] = ch.confirm_value != 0 ? "on" : "off";
+                item["confirm"] = std::move(confirm);
+            }
             json status;
             status["1"] = ch.on_text;
             status["0"] = ch.off_text;

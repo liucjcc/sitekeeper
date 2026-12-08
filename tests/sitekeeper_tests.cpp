@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "alarm/AlarmEvaluator.h"
+#include "alarm/LinkageController.h"
 #include "api/ApiServer.h"
 #include "bus/Decode.h"
 #include "bus/Formula.h"
@@ -339,6 +340,56 @@ void test_alarm_rules_trigger_restore_and_freeze() {
 	std::remove(bad_path.c_str());
 }
 
+void test_alarm_delay_confirm() {
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"alarm": [{"code": 3001, "name": "a_high_delay", "tag": "a", "delay": 1,
+		           "condition": {"type": "limit", "max": 10}}]
+	})json");
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "延时确认配置加载失败: " + error);
+	CompiledTags compiled;
+	require(compile_tags(config, compiled, error), "延时确认点表编译失败: " + error);
+
+	AlarmEvaluator evaluator;
+	require(evaluator.start(config, compiled, error), "延时确认评估器启动失败: " + error);
+	std::vector<AlarmState> events;
+	evaluator.set_callback([&events](const AlarmState& state) { events.push_back(state); });
+
+	std::vector<PointValue> values(1);
+	values[0].quality = Quality::Good;
+	values[0].value = 25.0;
+	values[0].ts_ms = 1;
+	evaluator.evaluate(values);
+	require(events.empty(), "延时未到即触发告警");
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+	evaluator.evaluate(values);
+	require(events.size() == 1 && events[0].level == AlarmLevel::High,
+			"延时到期未触发告警");
+
+	values[0].value = 5.0;
+	values[0].ts_ms = 2;
+	evaluator.evaluate(values);
+	require(events.size() == 2 && events[1].level == AlarmLevel::None,
+			"延时规则恢复未立即触发");
+	std::remove(path.c_str());
+}
+
 void test_formula_transform() {
 	require_close(eval_formula("x*10", 2.5), 25.0, 1e-9, "公式乘法错误");
 	require_close(eval_formula("x*2+1", 3.0), 7.0, 1e-9, "公式混合运算错误");
@@ -489,7 +540,8 @@ public:
 		FollowDo,        // 每次回复后 DI 跟随 DO
 		FollowInverted,  // 每次回复后 DI 取 DO 的反
 		FollowAfter,     // 前 follow_after 次回复后开始跟随 DO
-		CloseAfterWrite  // 写入线圈值 1 并回复后关闭连接（模拟其后读失败）
+		CloseAfterDoRead,// 回复 FC01（写后回读）后关闭连接（模拟其后 DI 读失败）
+		DoReadLag        // FC01 回读前 follow_after 次返回写前快照（<0 = 始终滞后）
 	};
 
 	explicit ModbusTestServer(int port, const std::vector<uint8_t>& coils = {},
@@ -498,6 +550,8 @@ public:
 	                          int follow_after = 0)
 		: port_(port), coils_(coils), di_mode_(di_mode), dis_(dis),
 		  follow_after_(follow_after), running_(false) {}
+
+	~ModbusTestServer() { join(); }
 
 	void start() {
 		thread_ = std::thread(&ModbusTestServer::run, this);
@@ -526,12 +580,28 @@ private:
 		running_ = true;
 		if (modbus_tcp_accept(ctx, &socket) >= 0) {
 			uint8_t query[MODBUS_TCP_MAX_ADU_LENGTH];
+			uint8_t stale_bits[16] = {0};
+			int lag_remaining = follow_after_;
 			long replies = 0;
 			while (true) {
 				int size = modbus_receive(ctx, query);
 				if (size <= 0) break;
 				const uint8_t fc = (size > 7) ? query[7] : 0;
-				const int write_value = (size > 11) ? ((query[10] << 8) | query[11]) : 0;
+				if (di_mode_ == DiMode::DoReadLag && fc == 0x05 && lag_remaining != 0) {
+					for (int i = 0; i < 16; ++i) stale_bits[i] = mapping->tab_bits[i];
+				}
+				if (di_mode_ == DiMode::DoReadLag && fc == 0x01 && lag_remaining != 0) {
+					uint8_t fresh[16];
+					for (int i = 0; i < 16; ++i) {
+						fresh[i] = mapping->tab_bits[i];
+						mapping->tab_bits[i] = stale_bits[i];
+					}
+					const int rc = modbus_reply(ctx, query, size, mapping);
+					for (int i = 0; i < 16; ++i) mapping->tab_bits[i] = fresh[i];
+					if (rc < 0) break;
+					if (lag_remaining > 0) --lag_remaining;
+					continue;
+				}
 				if (modbus_reply(ctx, query, size, mapping) < 0) break;
 				++replies;
 				const bool follow =
@@ -547,7 +617,7 @@ private:
 								: mapping->tab_bits[i];
 					}
 				}
-				if (di_mode_ == DiMode::CloseAfterWrite && fc == 0x05 && write_value != 0) {
+				if (di_mode_ == DiMode::CloseAfterDoRead && fc == 0x01) {
 					break;
 				}
 			}
@@ -580,6 +650,50 @@ std::string read_text_file(const std::string& path) {
 	std::ostringstream text;
 	text << in.rdbuf();
 	return text.str();
+}
+
+bool wait_until(const std::function<bool()>& pred, int timeout_ms) {
+	const auto deadline = std::chrono::steady_clock::now() +
+	                      std::chrono::milliseconds(timeout_ms);
+	while (std::chrono::steady_clock::now() < deadline) {
+		if (pred()) return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	return pred();
+}
+
+std::string linkage_test_config_json() {
+	return R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1503",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [{"do_no": 0, "name": "fan"}]
+		},
+		"alarm": [
+			{"code": 1001, "name": "fan_on_a", "tag": "a", "delay": 0,
+			 "condition": {"type": "limit", "max": 20},
+			 "linkage": {"do_no": 0, "target": true, "restore": true}},
+			{"code": 1002, "name": "fan_on_b", "tag": "a", "delay": 0,
+			 "condition": {"type": "limit", "min": 10},
+			 "linkage": {"do_no": 0, "target": true, "restore": true}}
+		]
+	})json";
 }
 
 void test_control_di_confirm_timeout() {
@@ -800,11 +914,11 @@ void test_control_feedback_already_satisfied() {
 
 void test_control_di_read_failed() {
 	const int port = 16554;
-	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::CloseAfterWrite);
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::CloseAfterDoRead);
 	server.start();
 
 	ControlConfig config = make_tcp_control(port);
-	DOChannelConfig ch;                        // 上电恢复写 0 不触发断连，开命令写 1 后断连
+	DOChannelConfig ch;                        // 写后回读成功即断连，DI 确认阶段读失败
 	ch.do_no = 5;
 	ch.confirm_di = 5;
 	ch.confirm_value = 1;
@@ -993,6 +1107,350 @@ void test_control_config_nc_and_confirm() {
 	std::remove(bad_di.c_str());
 }
 
+void test_alarm_linkage_do_conflict() {
+	auto make_json = [](bool target2, bool enable2) -> std::string {
+		return std::string(R"json({
+			"ports": [{
+				"port_label": "test",
+				"port_name": "127.0.0.1:1502",
+				"port_settings": "tcp",
+				"channels": [{
+					"name": "meter",
+					"slave_id": 1,
+					"blocks": [{
+						"start_addr": 0,
+						"length": 1,
+						"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+					}]
+				}]
+			}],
+			"control": {
+				"port_label": "ctl",
+				"port_name": "127.0.0.1:1503",
+				"port_settings": "tcp",
+				"slave_id": 1,
+				"do_channels": [{"do_no": 0, "name": "fan"}]
+			},
+			"alarm": [
+				{"code": 1001, "name": "fan_on", "tag": "a", "delay": 0,
+				 "condition": {"type": "limit", "max": 20},
+				 "linkage": {"do_no": 0, "target": true}},
+				{"code": 1002, "name": "fan_cmd", "tag": "a", "delay": 0,
+				 "enable": )json") +
+		       (enable2 ? "true" : "false") +
+		       R"json(, "condition": {"type": "limit", "min": 10},
+				 "linkage": {"do_no": 0, "target": )json" +
+		       (target2 ? "true" : "false") + R"json(}}
+			]
+		})json";
+	};
+
+	std::string error;
+	const std::string conflict_path = write_temp_config(make_json(false, true));
+	ModbusConfig conflict;
+	require(!conflict.load_config(conflict_path, error),
+			"同 DO 相反 target 的启用规则未被拒绝");
+	require(!error.empty(), "冲突错误信息为空");
+	std::remove(conflict_path.c_str());
+
+	const std::string same_path = write_temp_config(make_json(true, true));
+	ModbusConfig same;
+	require(same.load_config(same_path, error),
+			"同 DO 相同 target 的规则被错误拒绝: " + error);
+	std::remove(same_path.c_str());
+
+	const std::string disabled_path = write_temp_config(make_json(false, false));
+	ModbusConfig disabled;
+	require(disabled.load_config(disabled_path, error),
+			"停用规则的相反 target 不应参与冲突检查: " + error);
+	std::remove(disabled_path.c_str());
+}
+
+void test_control_readback_lag_retry() {
+	const int port = 16560;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::DoReadLag, {}, 2);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;
+	ch.do_no = 0;
+	config.do_channels.push_back(ch);
+
+	const std::string state_path = "sitekeeper_do_state_readback.txt";
+	std::remove(state_path.c_str());
+
+	ControlLoop loop;
+	loop.set_state_path(state_path);
+	std::string error;
+	require(loop.start(config, error), "回读滞后连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 0;
+	request.target = true;
+	request.manual = true;
+	const ControlResult result = loop.execute(request);
+	require(result.ok, "回读短暂滞后未重试成功");
+	require(loop.manual_override_until(0) > 0, "人工命令未开启优先窗口");
+	require(read_text_file(state_path).find("0=1") != std::string::npos,
+			"写成功状态未落盘");
+
+	loop.stop();
+	server.join();
+	std::remove(state_path.c_str());
+}
+
+void test_control_readback_fail_keeps_intent() {
+	const int port = 16561;
+	ModbusTestServer server(port, {}, ModbusTestServer::DiMode::DoReadLag, {}, -1);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;
+	ch.do_no = 0;
+	config.do_channels.push_back(ch);
+
+	const std::string state_path = "sitekeeper_do_state_readback_fail.txt";
+	std::remove(state_path.c_str());
+
+	ControlLoop loop;
+	loop.set_state_path(state_path);
+	std::string error;
+	require(loop.start(config, error), "回读失败场景连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 0;
+	request.target = true;
+	request.manual = true;
+	const ControlResult result = loop.execute(request);
+	require(!result.ok && result.err_code == ControlError::DoReadbackFailed,
+			"持续回读滞后未返回 DoReadbackFailed");
+	require(loop.manual_override_until(0) > 0, "回读失败时人工窗口应已开启");
+	require(read_text_file(state_path).find("0=1") != std::string::npos,
+			"回读失败时写成功状态应已落盘");
+	require(loop.do_state(0).value, "回读失败时缓存应保留写入目标值");
+	require(loop.do_state(0).quality == Quality::Timeout,
+			"回读不一致时该路质量应置 Timeout");
+
+	loop.stop();
+	server.join();
+	std::remove(state_path.c_str());
+}
+
+void test_control_read_not_blocked_by_confirm() {
+	const int port = 16562;
+	ModbusTestServer server(port);
+	server.start();
+
+	ControlConfig config = make_tcp_control(port);
+	DOChannelConfig ch;
+	ch.do_no = 0;
+	ch.confirm_di = 0;
+	ch.confirm_value = 1;
+	ch.confirm_timeout_ms = 600;
+	config.do_channels.push_back(ch);
+
+	ControlLoop loop;
+	std::string error;
+	require(loop.start(config, error), "锁解耦连接失败: " + error);
+
+	ControlRequest request;
+	request.do_no = 0;
+	request.target = true;
+	ControlResult result;
+	std::thread worker([&loop, &request, &result] { result = loop.execute(request); });
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	const auto begin = std::chrono::steady_clock::now();
+	(void)loop.di(0);
+	(void)loop.do_state(0);
+	(void)loop.logical_do(0);
+	(void)loop.do_mask();
+	const long cost = static_cast<long>(
+		std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now() - begin).count());
+
+	worker.join();
+	require(cost < 200, "确认期间缓存读取被阻塞: " + std::to_string(cost) + "ms");
+	require(!result.ok && result.err_code == ControlError::ConfirmTimeout,
+			"确认超时应返回 ConfirmTimeout");
+
+	loop.stop();
+	server.join();
+}
+
+void test_linkage_restore_manual_window() {
+	const std::string path = write_temp_config(linkage_test_config_json());
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "联动配置加载失败: " + error);
+
+	std::atomic<int> on_calls(0);
+	std::atomic<int> off_calls(0);
+	std::atomic<bool> do_value(false);
+	std::atomic<bool> manual(false);
+
+	auto executor = [&](const ControlRequest& request) {
+		ControlResult result;
+		result.cmd_id = request.cmd_id;
+		if (request.target) {
+			++on_calls;
+		} else {
+			++off_calls;
+		}
+		do_value = request.target;
+		result.ok = true;
+		return result;
+	};
+	auto read_do = [&](uint8_t) {
+		ControlIoValue value;
+		value.value = do_value.load();
+		value.quality = Quality::Good;
+		return value;
+	};
+	auto manual_check = [&](uint8_t) { return manual.load(); };
+
+	LinkageController linkage;
+	require(linkage.start(config, executor, read_do, manual_check, error),
+			"联动启动失败: " + error);
+
+	AlarmState state;
+	state.rule_index = 0;
+	state.level = AlarmLevel::High;
+	linkage.on_alarm(state);
+	require(wait_until([&] { return on_calls.load() >= 1; }, 2000),
+			"报警联动动作未下发");
+
+	manual = true;
+	state.level = AlarmLevel::None;
+	linkage.on_alarm(state);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+	require(off_calls.load() == 0, "人工优先窗口内复位被执行");
+
+	manual = false;
+	require(wait_until([&] { return off_calls.load() >= 1; }, 2000),
+			"窗口到期后未补发复位");
+	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	require(off_calls.load() == 1, "复位成功后重复下发");
+
+	linkage.stop();
+	std::remove(path.c_str());
+}
+
+void test_linkage_same_do_restore_guard() {
+	const std::string path = write_temp_config(linkage_test_config_json());
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "联动配置加载失败: " + error);
+
+	std::atomic<int> on_calls(0);
+	std::atomic<int> off_calls(0);
+	std::atomic<bool> do_value(false);
+
+	auto executor = [&](const ControlRequest& request) {
+		ControlResult result;
+		result.cmd_id = request.cmd_id;
+		if (request.target) {
+			++on_calls;
+		} else {
+			++off_calls;
+		}
+		do_value = request.target;
+		result.ok = true;
+		return result;
+	};
+	auto read_do = [&](uint8_t) {
+		ControlIoValue value;
+		value.value = do_value.load();
+		value.quality = Quality::Good;
+		return value;
+	};
+
+	LinkageController linkage;
+	require(linkage.start(config, executor, read_do,
+	                      LinkageController::ManualCheck(), error),
+			"联动启动失败: " + error);
+
+	AlarmState state;
+	state.rule_index = 0;
+	state.level = AlarmLevel::High;
+	linkage.on_alarm(state);
+	require(wait_until([&] { return on_calls.load() >= 1; }, 2000),
+			"规则A动作未下发");
+
+	state.rule_index = 1;                 // 同 DO 规则B同处告警
+	linkage.on_alarm(state);
+
+	state.rule_index = 0;                 // 规则A恢复：复位应暂缓
+	state.level = AlarmLevel::None;
+	linkage.on_alarm(state);
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+	require(off_calls.load() == 0, "同 DO 仍有告警时复位被提前执行");
+
+	state.rule_index = 1;                 // 规则B恢复后才允许复位
+	linkage.on_alarm(state);
+	require(wait_until([&] { return off_calls.load() >= 1; }, 2000),
+			"最后一条告警恢复后未执行复位");
+	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	require(off_calls.load() == 1, "复位重复下发");
+
+	linkage.stop();
+	std::remove(path.c_str());
+}
+
+void test_linkage_failure_backoff() {
+	const std::string path = write_temp_config(linkage_test_config_json());
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "联动配置加载失败: " + error);
+
+	std::atomic<int> calls(0);
+	std::atomic<bool> do_value(false);
+
+	auto executor = [&](const ControlRequest& request) {
+		ControlResult result;
+		result.cmd_id = request.cmd_id;
+		const int n = ++calls;
+		if (n == 1) {
+			result.ok = false;
+			result.err_code = ControlError::DoWriteFailed;
+			return result;
+		}
+		do_value = request.target;
+		result.ok = true;
+		return result;
+	};
+	auto read_do = [&](uint8_t) {
+		ControlIoValue value;
+		value.value = do_value.load();
+		value.quality = Quality::Good;
+		return value;
+	};
+
+	LinkageController linkage;
+	require(linkage.start(config, executor, read_do,
+	                      LinkageController::ManualCheck(), error),
+			"联动启动失败: " + error);
+
+	AlarmState state;
+	state.rule_index = 0;
+	state.level = AlarmLevel::High;
+	linkage.on_alarm(state);
+	require(wait_until([&] { return calls.load() >= 1; }, 2000),
+			"首次联动动作未下发");
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+	require(calls.load() == 1, "失败后未按 2s 退避，提前重试");
+
+	require(wait_until([&] { return calls.load() >= 2; }, 2500),
+			"退避到期后未重试");
+	require(do_value.load(), "重试成功后 DO 未到位");
+	std::this_thread::sleep_for(std::chrono::milliseconds(700));
+	require(calls.load() == 2, "成功后仍重复下发");
+
+	linkage.stop();
+	std::remove(path.c_str());
+}
+
 void test_api_ctl_power_nc_matrix() {
 	const std::string path = write_temp_config(R"json({
 		"ports": [{
@@ -1048,7 +1506,7 @@ void test_api_ctl_power_nc_matrix() {
 	client.set_read_timeout(2, 0);
 
 	auto post = [&client](const std::string& body) {
-		return client.Post("/api/v1/ctl", body, "application/json");
+		return client.Post("/api/v1/control", body, "application/json");
 	};
 
 	auto response = post(R"({"cmd_id":"m1","do":0,"power":"on"})");
@@ -1065,13 +1523,13 @@ void test_api_ctl_power_nc_matrix() {
 
 	response = post(R"({"cmd_id":"m3","do":1,"power":"on"})");
 	require(response && response->status == 200, "ctl do1 on 请求失败");
-	require(calls.size() == 3 && calls[2].do_no == 1 && !calls[2].target,
-			"nc=true 时 power=on 应写线圈 0");
+	require(calls.size() == 3 && calls[2].do_no == 1 && calls[2].target,
+			"nc=true 时 power=on 应传逻辑开（换算在 ControlLoop）");
 
 	response = post(R"({"cmd_id":"m4","do":1,"power":"off"})");
 	require(response && response->status == 200, "ctl do1 off 请求失败");
-	require(calls.size() == 4 && calls[3].do_no == 1 && calls[3].target,
-			"nc=true 时 power=off 应写线圈 1");
+	require(calls.size() == 4 && calls[3].do_no == 1 && !calls[3].target,
+			"nc=true 时 power=off 应传逻辑关（换算在 ControlLoop）");
 
 	response = post(R"({"cmd_id":"m1","do":0,"power":"on"})");
 	require(response && response->status == 200 && response->body == m1_body,
@@ -1124,7 +1582,7 @@ void test_api_ctl_power_nc_matrix() {
 	httplib::Client client2("127.0.0.1", api_config2.port);
 	client2.set_connection_timeout(2, 0);
 	client2.set_read_timeout(2, 0);
-	auto response2 = client2.Post("/api/v1/ctl",
+	auto response2 = client2.Post("/api/v1/control",
 			R"({"cmd_id":"n1","do":0,"power":"on"})", "application/json");
 	require(response2 && response2->status == 503, "控制未运行未返回 503");
 	require(response2->body.find("control not running") != std::string::npos,
@@ -1132,6 +1590,60 @@ void test_api_ctl_power_nc_matrix() {
 
 	api2.stop();
 	std::remove(path2.c_str());
+}
+
+void test_api_sse_initial_snapshot() {
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}]
+	})json");
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "SSE 配置加载失败: " + error);
+	CompiledTags compiled;
+	require(compile_tags(config, compiled, error), "SSE 点表编译失败: " + error);
+
+	ApiConfig api_config;
+	api_config.port = 16563;
+	ApiServer api;
+	require(api.start(api_config, compiled, config,
+			[] {
+				std::vector<PointValue> values(1);
+				values[0].quality = Quality::Good;
+				values[0].value = 12.5;
+				values[0].ts_ms = 1;
+				return values;
+			},
+			ApiServer::Executor(), nullptr, path, error), "SSE API 启动失败: " + error);
+
+	httplib::Client client("127.0.0.1", api_config.port);
+	client.set_connection_timeout(2, 0);
+	client.set_read_timeout(3, 0);
+
+	std::string received;
+	client.Get("/api/v1/stream", [&received](const char* data, size_t length) {
+		received.append(data, length);
+		return received.find("\n\n") == std::string::npos;   // 收到首帧即断开
+	});
+	require(received.find("event: snap") != std::string::npos,
+			"SSE 首帧不是快照");
+	require(received.find("12.5") != std::string::npos,
+			"SSE 首帧快照不含点位值");
+
+	api.stop();
+	std::remove(path.c_str());
 }
 
 void run_test(const char* name, const std::function<void()>& test) {
@@ -1153,6 +1665,7 @@ int main() {
 		run_test("公式表达式求值", test_formula_transform);
 		run_test("边缘计算公式", test_computed_formula);
 		run_test("报警规则触发、恢复与坏点冻结", test_alarm_rules_trigger_restore_and_freeze);
+		run_test("报警延时确认", test_alarm_delay_confirm);
 		run_test("控制失败路径", test_control_not_running_and_connection_failure);
 		run_test("DI 确认超时", test_control_di_confirm_timeout);
 		run_test("DO 状态周期回读", test_do_poll_reads_coils);
@@ -1164,7 +1677,15 @@ int main() {
 		run_test("DI 延迟到达确认", test_control_delayed_confirm);
 		run_test("4 路型号通道边界", test_control_model_4ch);
 		run_test("控制配置 nc/confirm 解析", test_control_config_nc_and_confirm);
+		run_test("联动配置同 DO 冲突检测", test_alarm_linkage_do_conflict);
+		run_test("写后回读滞后重试", test_control_readback_lag_retry);
+		run_test("回读失败仍开窗落盘", test_control_readback_fail_keeps_intent);
+		run_test("确认期间缓存读取不阻塞", test_control_read_not_blocked_by_confirm);
+		run_test("联动人工窗口复位补发", test_linkage_restore_manual_window);
+		run_test("联动同 DO 复位暂缓", test_linkage_same_do_restore_guard);
+		run_test("联动失败退避重试", test_linkage_failure_backoff);
 		run_test("API ctl power×nc 组合与幂等", test_api_ctl_power_nc_matrix);
+		run_test("SSE 首帧快照", test_api_sse_initial_snapshot);
 		return 0;
 	} catch (...) {
 		return 1;

@@ -31,7 +31,7 @@ class DataSink;
 
 // HTTP/SSE API 服务：第三方/平台直连接口（cpp-httplib，单头、C++11、非 TLS）。
 // 控制语义与 console ctl 一致（同一 ControlLoop::execute 执行器），
-// 回执格式对齐平台协议（PascalCase，见 docs/设备控制指令设计.md）。
+// 回执格式对齐平台协议（PascalCase，见 docs/MQTT控制指令设计.md）。
 //
 // 端点（token 非空时需 Authorization: Bearer <token> 或 ?token=<token>，否则 401）：
 //   GET  /api/v1/hello        服务信息
@@ -42,12 +42,12 @@ class DataSink;
 //   PUT  /api/v1/config       上传配置文件（body 为原文）：校验通过后备份 .bak 并替换，
 //                             重启后生效（语义同 console put config）
 //   GET  /api/v1/snap         全部点位最新值 + DO/DI 状态（JSON；控制块内通道带 name/label）
-//   GET  /api/v1/sys          系统资源快照（CPU/内存/磁盘/负载/运行时长，JSON；
+//   GET  /api/v1/sysinfo      系统资源快照（CPU/内存/磁盘/负载/运行时长，JSON；
 //                             CPU 占用需约 200ms 采样窗口）
 //   GET  /api/v1/stream       SSE 流：event: snap（连接即发 + 周期推送），
 //                             event: alarm（告警等级变化实时推送；新连接先补发最近 64 条）；
 //                             15s 无数据发 ": ping" 注释帧；并发数受 max_clients 限制
-//   POST /api/v1/ctl          body {"cmd_id","do","power"}：power 取 "on"/"off"，
+//   POST /api/v1/control      body {"cmd_id","do","power"}：power 取 "on"/"off"，
 //                             同步执行后回 done/error 回执；
 //                             cmd_id 必填（作幂等键：最近 64 条 / TTL 10 分钟，
 //                             同 id 同参数直接重发缓存回执，同 id 不同参数回 id conflict）
@@ -119,18 +119,18 @@ private:
     bool authorized(const httplib::Request& req) const;
 
     /**
-     * @brief POST /api/v1/ctl：解析、幂等查重、忙锁、同步执行并回执。
+     * @brief POST /api/v1/control：解析、幂等查重、忙锁、同步执行并回执。
      * @param[in]  req 请求（body 为 {"cmd_id","do","power"}，power 取 "on"/"off"）。
      * @param[out] res 响应（done/error 回执或错误体）。
      */
-    void handle_ctl(const httplib::Request& req, httplib::Response& res);
+    void handle_control_post(const httplib::Request& req, httplib::Response& res);
 
     /**
-     * @brief GET /api/v1/ctl/{cmd_id}：返回缓存回执，未命中 404。
+     * @brief GET /api/v1/contrl/{cmd_id}：返回缓存回执，未命中 404。
      * @param[in]  req 请求（matches[1] = cmd_id）。
      * @param[out] res 响应。
      */
-    void handle_ctl_query(const httplib::Request& req, httplib::Response& res);
+    void handle_control_query(const httplib::Request& req, httplib::Response& res);
 
     /**
      * @brief GET /api/v1/config：返回配置文件原文。

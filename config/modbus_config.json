@@ -207,6 +207,7 @@
     "port_name": "/dev/ttyS1",
     "port_settings": "9600,8,N,1",
     "slave_id": 2,
+    "manual_override_ms": 600000,
     "do_channels": [
       {
         "do_no": 0,

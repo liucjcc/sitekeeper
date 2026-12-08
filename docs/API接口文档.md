@@ -11,7 +11,7 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 - 执行 DO 控制指令（同步回执，带幂等保护）
 - 订阅告警事件（等级变化实时推送）
 
-与 `docs/设备控制指令设计.md`（设计基线，已冻结）的关系：本文档描述**实际实现**的接口形态，字段与行为以本文档为准。
+与 `docs/MQTT控制指令设计.md`（设计基线，已冻结）的关系：本文档描述**实际实现**的接口形态，字段与行为以本文档为准。
 
 ---
 
@@ -83,8 +83,10 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
   "timestamp": 1796663304096,
   "do": [
     { "do_no": 0, "name": "ac1", "label": "空调1", "power_on": "last",
+      "nc": false, "confirm": { "di": 1, "status": "on" },
       "status": { "1": "运行", "0": "停止" } },
     { "do_no": 2, "name": "fan", "label": "排气扇", "power_on": "off",
+      "nc": false,
       "status": { "1": "运行", "0": "停止" } }
   ],
   "di": [
@@ -100,7 +102,9 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 | do[] / di[] | 仅列出配置中定义过的通道；`do_no`/`di_no` 即路号索引（0 起） |
 | name / label | 英文标识 / 中文显示名（label 可空，显示时回退 name） |
 | status | DO/DI 通道状态显示文本（`"1"` = 值 1，`"0"` = 值 0；可空，显示回退 1/0） |
-| power_on | 该路上电恢复策略：`off`（默认断开）/ `on`（闭合）/ `last`（恢复断电前状态，网关落盘记忆） |
+| power_on | 该路上电恢复策略（逻辑语义）：`off`（默认设备关）/ `on`（设备开）/ `last`（恢复断电前逻辑状态，网关落盘记忆） |
+| nc | 常闭接线；`true` = 逻辑开对应线圈断开，物理线圈值 = 逻辑值 XOR `nc`（ControlLoop 自动换算）；缺省 `false` |
+| confirm | 反馈确认：`di` 为反馈路号，`status` 为**设备逻辑开时**的 DI 期望（`on` = 值 1 / `off` = 值 0）；未配置反馈时无此字段 |
 
 无 `control` 配置节时返回 `{"model":"","do":[],"di":[],...}`（200）。控制未运行时本接口**仍可查询**（元数据与运行状态无关）。
 
@@ -211,14 +215,14 @@ body 为配置文件原文（上限 1 MiB）。网关先写入临时文件并完
 | ts | 本帧生成时刻（root 级） |
 | points[] / computed[] | 采集点 / 边缘计算点；`id` 为点位编号，`ts` 为采集时间 |
 | control | 控制未运行时为 `null` |
-| control.di_mask / do_mask | 8 路位图（bit0 = 0 路） |
-| control.di[] / do[] | 固定 8 项（逻辑路数），`value` 为 0/1；已配置通道附带 `name`/`label` |
+| control.di_mask / do_mask | 8 路位图（bit0 = 0 路）；`do_mask` 为逻辑位图（已按 nc 换算） |
+| control.di[] / do[] | 固定 8 项（逻辑路数），`value` 为 0/1（DO 为设备逻辑值，另附 `raw` 物理线圈原值）；已配置通道附带 `name`/`label`；DO 另有 `override_until`（人工优先窗口到期毫秒时间戳，0 = 无窗口） |
 
 `ZQWL-IO-CN1R4` 物理只有 4 路，高 4 路恒为 0。
 
 ---
 
-## 8. GET /api/v1/sys — 系统资源
+## 8. GET /api/v1/sysinfo — 系统资源
 
 网关自身的资源快照（CPU 占用需约 200ms 采样窗口，响应约有 0.2s 延迟；建议客户端轮询间隔 ≥1s）。
 
@@ -300,7 +304,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 
 ---
 
-## 10. POST /api/v1/ctl — 控制指令
+## 10. POST /api/v1/control — 控制指令
 
 ### 10.1 请求
 
@@ -338,6 +342,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 | control not running | 控制回路未启动 | 503 |
 | invalid param | 参数非法（字段缺失/路号越界等） | 400 |
 | write failed | 写线圈失败 | 200（Status=error） |
+| do readback failed | 写后 DO 回读校验失败 | 200（Status=error） |
 | di read failed | 反馈 DI 读取失败 | 200（Status=error） |
 | execution timeout | 反馈确认超时 | 200（Status=error） |
 | id conflict | 同 cmd_id 但参数不同 | 409 |
@@ -350,6 +355,12 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 - 同 `cmd_id` 同参数重发：直接返回缓存回执（`Timestamp` 不变），不重复执行
 - 同 `cmd_id` 不同参数：409 `id conflict`
 - 无反馈 DI 的通道指令毫秒级完成，`device busy` 很难触发（并发窗口极窄）
+
+### 10.5 人工优先窗口
+
+- HTTP 控制指令（`POST /api/v1/control`）视为人工命令（`request.manual=true`）：写成功后该路 DO 开启人工优先窗口（时长 `control.manual_override_ms`，默认 10 分钟，0 = 关闭）
+- 窗口内报警联动对该路 DO 的动作与恢复都会被跳过；窗口到期或 console `ctl release do=N` 后联动立即恢复纠偏
+- 当前窗口可从 `/api/v1/snap` 的 `control.do[].override_until` 查看
 
 ---
 
@@ -367,13 +378,13 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 
 | 码 | 场景 |
 |---|---|
-| 200 | 成功；ctl 执行失败（Status=error）也走 200 |
+| 200 | 成功；控制执行失败（Status=error）也走 200 |
 | 400 | 请求体 JSON 非法 / 字段缺失 / 路号或取值越界 |
 | 401 | 令牌缺失或错误 |
 | 404 | 回执缓存未命中 |
 | 409 | id conflict / device busy |
 | 500 | config 读写失败 / sys 采集失败 |
-| 503 | 控制未运行（ctl）/ SSE 并发超限（stream） |
+| 503 | 控制未运行（control）/ SSE 并发超限（stream） |
 
 ---
 
@@ -401,13 +412,13 @@ curl -X PUT http://192.168.1.157:9100/api/v1/config \
 curl http://192.168.1.157:9100/api/v1/snap
 
 # 系统资源
-curl http://192.168.1.157:9100/api/v1/sys
+curl http://192.168.1.157:9100/api/v1/sysinfo
 
 # 订阅推送（Ctrl+C 结束）
 curl -N http://192.168.1.157:9100/api/v1/stream
 
 # 开 DO2（设备开）
-curl -X POST http://192.168.1.157:9100/api/v1/ctl \
+curl -X POST http://192.168.1.157:9100/api/v1/control \
      -H "Content-Type: application/json" \
      -d '{"cmd_id":"test-001","do":2,"power":"on"}'
 

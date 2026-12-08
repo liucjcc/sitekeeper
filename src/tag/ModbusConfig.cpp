@@ -2,6 +2,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 
 #include <nlohmann/json.hpp>
@@ -255,6 +256,7 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
     out.di_start_addr = jc.value("di_start_addr", 0);
     out.di_poll_interval_ms = jc.value("di_poll_interval_ms", 1000);
     out.confirm_poll_interval_ms = jc.value("confirm_poll_interval_ms", 150);
+    out.manual_override_ms = jc.value("manual_override_ms", 600000);
 
     if (jc.contains("do_channels")) {
         if (!jc["do_channels"].is_array()) {
@@ -702,6 +704,10 @@ bool ModbusConfig::validate(std::string& error) const {
             error = "control: do_start_addr/di_start_addr 不能为负";
             return false;
         }
+        if (control_.manual_override_ms < 0) {
+            error = "control: manual_override_ms 不能为负";
+            return false;
+        }
         if (control_.do_channels.empty() && control_.di_channels.empty()) {
             error = "control: do_channels 和 di_channels 不能同时为空";
             return false;
@@ -748,7 +754,7 @@ bool ModbusConfig::validate(std::string& error) const {
 
     std::set<std::string> alarm_rule_names;
     std::set<int> alarm_codes;
-    std::set<int> alarm_do_nos;
+    std::map<int, bool> alarm_do_targets;   // do_no -> 联动目标值（加载期冲突检查）
     for (const auto& rule : alarm_rules_) {
         if (rule.name.empty()) {
             error = "alarm: 规则 name 不能为空";
@@ -798,9 +804,18 @@ bool ModbusConfig::validate(std::string& error) const {
                         " 未在 control.do_channels 中定义";
                 return false;
             }
-            if (!alarm_do_nos.insert(rule.linkage.do_no).second) {
+            const auto existing = alarm_do_targets.find(rule.linkage.do_no);
+            if (existing != alarm_do_targets.end()) {
+                if (existing->second != rule.linkage.target) {
+                    error = rwhere + ": DO" +
+                            std::to_string(rule.linkage.do_no) +
+                            " 已被其他规则以相反目标值联动，动作会相互覆盖";
+                    return false;
+                }
                 std::cerr << "警告: " << rwhere << ": DO" << rule.linkage.do_no
-                          << " 被多条报警规则联动使用，动作会相互覆盖\n";
+                          << " 被多条报警规则联动使用（目标值相同）\n";
+            } else {
+                alarm_do_targets[rule.linkage.do_no] = rule.linkage.target;
             }
         }
     }
