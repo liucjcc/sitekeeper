@@ -16,7 +16,7 @@
 #include "tag/TagCompiler.h"
 
 // 告警联动模块：位于采集与控制之上。
-// 周期拉取全局快照值 → 判断告警等级变化 → 有告警则按 linkage 规则联动控制 DO。
+// 周期拉取全局快照值 → 按报警规则判断等级变化 → 带 linkage 的规则联动控制 DO。
 // 不直接依赖采集/控制实现：快照提供者、执行器、DO 状态读取均由 AppManager 注入。
 class AlarmService
 {
@@ -37,7 +37,7 @@ public:
     AlarmService& operator=(const AlarmService&) = delete;
 
     /**
-     * @brief 启动扫描线程；配置了启用中的 linkage 规则时一并启动联动。
+     * @brief 启动扫描线程；存在启用且带 linkage 的报警规则时一并启动联动。
      * @param[in]  config   已加载的配置，生命周期须长于本对象。
      * @param[in]  tags     编译点表，生命周期须长于本对象。
      * @param[in]  values   快照值提供者（通常包 SnapshotStore::all）。

@@ -20,6 +20,7 @@ struct CompiledTags {
     TagTable table;
     std::map<int, std::vector<uint32_t>> by_channel;
     std::vector<ComputedTagDef> computed;   // id 顺延在 table.tags 之后
+    std::map<std::string, uint32_t> name_to_id;   // 点位全名 → id（采集点 + 计算点）
 
     /**
      * @brief 采集点位 + 计算点位的总数（快照数组长度）。
@@ -64,3 +65,27 @@ const BlockConfig* find_block(const ModbusConfig& cfg, const TagDef& tag);
  * @return 命中返回端口指针；未找到返回 nullptr。
  */
 const PortConfig* find_port(const ModbusConfig& cfg, const TagDef& tag);
+
+/**
+ * @brief 点位英文全名（与 snap/console 一致）。
+ *
+ * 整寄存器 reg.name，位点位 reg.name.bit_name（未定义位名时 reg.name#N），
+ * 计算点为公式名；未知 id 回退 "tagN"。
+ *
+ * @param[in] compiled 编译点表。
+ * @param[in] id       点位 id（采集点或计算点）。
+ * @return 点位英文名。
+ */
+std::string point_name(const CompiledTags& compiled, uint32_t id);
+
+/**
+ * @brief 点位中文显示名（label 优先）。
+ *
+ * 整寄存器取寄存器 label，位点位 "寄存器显示名.位显示名"，计算点取公式 label；
+ * 未知 id 回退 "tagN"。
+ *
+ * @param[in] compiled 编译点表。
+ * @param[in] id       点位 id（采集点或计算点）。
+ * @return 点位显示名。
+ */
+std::string point_label(const CompiledTags& compiled, uint32_t id);

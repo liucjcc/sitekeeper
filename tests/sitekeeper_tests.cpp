@@ -55,14 +55,28 @@ void test_json_config_and_tag_compiler() {
 					"start_addr": 100,
 					"length": 3,
 					"registers": [
-						{"name": "voltage", "type": "float", "offset": 0,
-						 "limit": {"min_limit": 200, "max_limit": 250}},
+						{"name": "voltage", "type": "float", "offset": 0},
 						{"name": "status", "type": "uint16", "offset": 2,
 						 "bits": [{"bit": 0, "name": "ready"}, {"bit": 3, "name": "alarm"}]}
 					]
 				}]
 			}]
-		}]
+		}],
+		"control": {
+			"port_label": "ctl",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"slave_id": 1,
+			"do_channels": [{"do_no": 2, "name": "fan"}]
+		},
+		"alarm": [
+			{"code": 1001, "name": "voltage_high", "tag": "voltage",
+			 "condition": {"type": "limit", "max": 250},
+			 "delay": 30,
+			 "linkage": {"do_no": 2, "target": 1, "restore": 0}},
+			{"code": 2001, "name": "ready_off", "tag": "status.ready",
+			 "condition": {"type": "status", "value": 0}}
+		]
 	})json");
 
 	ModbusConfig config;
@@ -72,6 +86,19 @@ void test_json_config_and_tag_compiler() {
 	require(config.ports()[0].channels[0].slave_id == 1, "从站地址解析错误");
 	require(config.ports()[0].channels[0].blocks[0].registers[0].byte_order == ByteOrder32::CDAB,
 			"32 位默认字节序继承错误");
+	require(config.alarm_rules().size() == 2, "报警规则数量错误");
+	require(config.alarm_rules()[0].condition.has_max &&
+			config.alarm_rules()[0].condition.max_value == 250.0, "阈值规则解析错误");
+	require(config.alarm_rules()[1].condition.type == AlarmCondition::Type::Status &&
+			config.alarm_rules()[1].condition.value == 0, "位状态规则解析错误");
+	require(config.alarm_rules()[1].tag == "status.ready", "规则 tag 解析错误");
+	require(config.alarm_rules()[0].code == 1001 && config.alarm_rules()[1].code == 2001,
+			"规则 code 解析错误");
+	require(config.alarm_rules()[0].delay == 30 && config.alarm_rules()[1].delay == 5,
+			"规则 delay 解析/默认值错误");
+	require(config.alarm_rules()[0].has_linkage &&
+			config.alarm_rules()[0].linkage.target &&
+			!config.alarm_rules()[0].linkage.restore, "联动 0/1 布尔解析错误");
 
 	CompiledTags compiled;
 	require(compile_tags(config, compiled, error), "点表编译失败: " + error);
@@ -87,6 +114,73 @@ void test_json_config_and_tag_compiler() {
 	require(!invalid.load_config(invalid_path, error), "缺失 channels 的配置未被拒绝");
 	require(!error.empty(), "配置错误信息为空");
 	std::remove(invalid_path.c_str());
+
+	const std::string bad_rule_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"alarm": [{"name": "x", "tag": "a",
+		           "condition": {"type": "limit", "max": 1, "min": 0}}]
+	})json");
+	ModbusConfig bad_rule;
+	require(!bad_rule.load_config(bad_rule_path, error), "max 与 min 同写未被拒绝");
+	std::remove(bad_rule_path.c_str());
+
+	const std::string no_code_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"alarm": [{"name": "x", "tag": "a", "condition": {"type": "limit", "max": 1}}]
+	})json");
+	ModbusConfig no_code;
+	require(!no_code.load_config(no_code_path, error), "启用规则缺少 code 未被拒绝");
+	std::remove(no_code_path.c_str());
+
+	const std::string dup_code_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"alarm": [
+			{"code": 1001, "name": "x", "tag": "a", "condition": {"type": "limit", "max": 1}},
+			{"code": 1001, "name": "y", "tag": "a", "condition": {"type": "limit", "min": 0}}
+		]
+	})json");
+	ModbusConfig dup_code;
+	require(!dup_code.load_config(dup_code_path, error), "规则 code 重复未被拒绝");
+	std::remove(dup_code_path.c_str());
 }
 
 void test_byte_order_and_quality() {
@@ -131,28 +225,55 @@ void test_byte_order_and_quality() {
 	require(point.quality == Quality::Bad, "NaN 未标记 Bad");
 }
 
-void test_alarm_trigger_restore_and_freeze() {
-	RegisterConfig reg;
-	reg.has_limit = true;
-	reg.limit.min_limit = 10.0;
-	reg.limit.max_limit = 20.0;
-	TagTable table;
-	TagDef tag;
-	tag.id = 0;
-	tag.reg = &reg;
-	tag.bit_index = -1;
-	table.tags.push_back(tag);
+void test_alarm_rules_trigger_restore_and_freeze() {
+	const std::string path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 2,
+					"registers": [
+						{"name": "a", "type": "uint16", "offset": 0},
+						{"name": "b", "type": "uint16", "offset": 1,
+						 "bits": [{"bit": 0, "name": "ok"}]}
+					]
+				}]
+			}]
+		}],
+		"alarm": [
+			{"code": 1001, "name": "a_high", "tag": "a", "delay": 0, "condition": {"type": "limit", "max": 20}},
+			{"code": 1002, "name": "a_low", "tag": "a", "delay": 0, "condition": {"type": "limit", "min": 10}},
+			{"code": 2001, "name": "ok_off", "tag": "b.ok", "delay": 0, "condition": {"type": "status", "value": 0}}
+		]
+	})json");
 
-	AlarmEvaluator evaluator(table);
+	ModbusConfig config;
+	std::string error;
+	require(config.load_config(path, error), "报警规则配置加载失败: " + error);
+	CompiledTags compiled;
+	require(compile_tags(config, compiled, error), "报警规则点表编译失败: " + error);
+
+	AlarmEvaluator evaluator;
+	require(evaluator.start(config, compiled, error), "报警评估器启动失败: " + error);
 	std::vector<AlarmState> events;
 	evaluator.set_callback([&events](const AlarmState& state) { events.push_back(state); });
-	std::vector<PointValue> values(1);
 
+	std::vector<PointValue> values(2);
 	values[0].quality = Quality::Good;
 	values[0].value = 25.0;
 	values[0].ts_ms = 1;
+	values[1].quality = Quality::Good;
+	values[1].value = 1.0;
+	values[1].ts_ms = 1;
 	evaluator.evaluate(values);
-	require(events.size() == 1 && events[0].level == AlarmLevel::High, "高告警未触发");
+	require(events.size() == 1, "高阈值告警事件数量错误");
+	require(events[0].rule_index == 0 && events[0].tag_id == 0 &&
+			events[0].level == AlarmLevel::High, "高阈值告警规则映射错误");
 
 	evaluator.evaluate(values);
 	require(events.size() == 1, "相同告警被重复上报");
@@ -166,8 +287,52 @@ void test_alarm_trigger_restore_and_freeze() {
 	values[0].value = 15.0;
 	values[0].ts_ms = 2;
 	evaluator.evaluate(values);
-	require(events.size() == 2 && events[1].level == AlarmLevel::None, "告警恢复未触发");
+	require(events.size() == 2 && events[1].rule_index == 0 &&
+			events[1].level == AlarmLevel::None, "高阈值告警恢复未触发");
 	require(evaluator.active().empty(), "恢复后仍有活动告警");
+
+	values[0].value = 5.0;
+	values[0].ts_ms = 3;
+	evaluator.evaluate(values);
+	require(events.size() == 3 && events[2].rule_index == 1 &&
+			events[2].level == AlarmLevel::Low, "低阈值告警未触发");
+
+	values[1].value = 0.0;
+	values[1].ts_ms = 3;
+	evaluator.evaluate(values);
+	require(events.size() == 4 && events[3].rule_index == 2 &&
+			events[3].level == AlarmLevel::Low, "位状态告警未触发");
+	require(evaluator.active().size() == 2, "活动告警数量错误");
+
+	std::remove(path.c_str());
+
+	// status 条件引用整寄存器 → 评估器启动失败
+	const std::string bad_path = write_temp_config(R"json({
+		"ports": [{
+			"port_label": "test",
+			"port_name": "127.0.0.1:1502",
+			"port_settings": "tcp",
+			"channels": [{
+				"name": "meter",
+				"slave_id": 1,
+				"blocks": [{
+					"start_addr": 0,
+					"length": 1,
+					"registers": [{"name": "a", "type": "uint16", "offset": 0}]
+				}]
+			}]
+		}],
+		"alarm": [{"code": 2001, "name": "bad", "tag": "a", "condition": {"type": "status", "value": 1}}]
+	})json");
+	ModbusConfig bad_config;
+	require(bad_config.load_config(bad_path, error), "坏报警规则配置加载阶段不应失败");
+	CompiledTags bad_compiled;
+	require(compile_tags(bad_config, bad_compiled, error), "坏报警规则点表编译不应失败");
+	AlarmEvaluator bad_evaluator;
+	require(!bad_evaluator.start(bad_config, bad_compiled, error),
+			"status 引用整寄存器未被拒绝");
+	require(!error.empty(), "报警规则错误信息为空");
+	std::remove(bad_path.c_str());
 }
 
 void test_formula_transform() {
@@ -417,6 +582,47 @@ void test_do_poll_reads_coils() {
 	server.join();
 }
 
+void test_power_on_last_restore() {
+	const int port = 16550;
+	ModbusTestServer server(port);
+	server.start();
+
+	const std::string state_path = "sitekeeper_do_state_test.txt";
+	{
+		std::ofstream out(state_path.c_str(), std::ios::trunc);
+		out << "0=1\n1=0\n";
+	}
+
+	ControlConfig config;
+	config.slave_id = 1;
+	config.port_name = "127.0.0.1:" + std::to_string(port);
+	config.port_settings = "tcp";
+	DOChannelConfig ch0;
+	ch0.do_no = 0;
+	ch0.power_on = "last";
+	config.do_channels.push_back(ch0);
+	DOChannelConfig ch1;
+	ch1.do_no = 1;
+	ch1.power_on = "last";
+	config.do_channels.push_back(ch1);
+	DOChannelConfig ch2;
+	ch2.do_no = 2;
+	ch2.power_on = "on";
+	config.do_channels.push_back(ch2);
+
+	ControlLoop loop;
+	loop.set_state_path(state_path);
+	std::string error;
+	require(loop.start(config, error), "上电恢复测试连接失败: " + error);
+	loop.poll_do();
+	require(loop.do_state(0).value, "power_on=last 未恢复闭合状态");
+	require(!loop.do_state(1).value, "power_on=last 未恢复断开状态");
+	require(loop.do_state(2).value, "power_on=on 未闭合");
+	loop.stop();
+	server.join();
+	std::remove(state_path.c_str());
+}
+
 void run_test(const char* name, const std::function<void()>& test) {
 	try {
 		test();
@@ -435,10 +641,11 @@ int main() {
 		run_test("字节序解码与质量状态", test_byte_order_and_quality);
 		run_test("公式表达式求值", test_formula_transform);
 		run_test("边缘计算公式", test_computed_formula);
-		run_test("告警触发、恢复与坏点冻结", test_alarm_trigger_restore_and_freeze);
+		run_test("报警规则触发、恢复与坏点冻结", test_alarm_rules_trigger_restore_and_freeze);
 		run_test("控制失败路径", test_control_not_running_and_connection_failure);
 		run_test("DI 确认超时", test_control_di_confirm_timeout);
 		run_test("DO 状态周期回读", test_do_poll_reads_coils);
+		run_test("上电恢复策略", test_power_on_last_restore);
 		return 0;
 	} catch (...) {
 		return 1;

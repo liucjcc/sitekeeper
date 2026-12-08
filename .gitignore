@@ -44,6 +44,7 @@ x86/
 *.log
 *.pid
 *.tmp
+/config/do_state.json
 
 # ===== 编辑器/系统 =====
 .vscode/

@@ -7,10 +7,10 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include <condition_variable>
 
 #include "alarm/AlarmService.h"
 #include "api/ApiServer.h"
+#include "app/AppConfig.h"
 #include "bus/AcquisitionEngine.h"
 #include "console/ConsoleServer.h"
 #include "control/ControlLoop.h"
@@ -18,8 +18,8 @@
 #include "tag/ModbusConfig.h"
 #include "tag/TagCompiler.h"
 
-// 顶层组装者：加载配置、创建采集引擎/控制回路/告警/控制台。
-// 只负责接线和生命周期，不放业务逻辑（通讯/告警后续各自独立模块）。
+// 顶层组装者：加载配置、创建采集引擎/控制回路/告警/控制台/API 服务。
+// 只负责接线和生命周期，不放业务逻辑。
 class AppManager {
 public:
     AppManager() = default;
@@ -31,11 +31,13 @@ public:
 
     /**
      * @brief 加载配置、编译点表并启动采集引擎与控制回路。
-     * @param[in]  config_path 配置文件路径。
-     * @param[out] error       失败原因。
+     * @param[in]  config_path     Modbus 设备配置文件路径。
+     * @param[in]  app_config_path 对外交互配置文件路径（app_config.json）。
+     * @param[out] error           失败原因。
      * @return 至少有一个采集引擎可用时返回 true。
      */
-    bool start(const std::string& config_path, std::string& error);
+    bool start(const std::string& config_path, const std::string& app_config_path,
+               std::string& error);
 
     /**
      * @brief 停止控制线程、控制回路与全部采集引擎（可重复调用）。
@@ -79,9 +81,10 @@ private:
      */
     void print_compiled_tags() const;
 
-    ModbusConfig config_;
+    ModbusConfig modbus_config_;
+    AppConfig app_config_;
     CompiledTags compiled_;
-    std::string config_path_;               // console get/put config 用
+    std::string config_path_;
     SnapshotStore snap_;
     ControlLoop control_;
     AlarmService alarm_;

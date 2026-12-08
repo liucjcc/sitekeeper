@@ -2,62 +2,39 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              FontFamily="Microsoft YaHei UI" FontSize="13">
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <!-- 应答日志 -->
-        <Border Grid.Row="0" Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1"
-                CornerRadius="3" Padding="12,8,8,10">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <Grid Grid.Row="0" Margin="2,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="应答日志" Foreground="#9DA0A4" FontSize="12" FontWeight="SemiBold"
-                               VerticalAlignment="Center"/>
-                    <TextBlock x:Name="StatsText" Grid.Column="1" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12"
-                               Foreground="#9DA0A4" Text="发送 0 · 接收 0 行 · ERR 0"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <Button x:Name="HelpBtn" Content="指令帮助" Style="{StaticResource LinkButton}"
-                                Click="Help_Click"/>
-                        <Button x:Name="ClearBtn" Content="清空" Style="{StaticResource LinkButton}"
-                                Click="Clear_Click"/>
-                    </StackPanel>
-                </Grid>
-                <RichTextBox x:Name="LogBox" Grid.Row="1"
-                             Background="Transparent" BorderThickness="0"
-                             IsReadOnly="True" IsDocumentEnabled="False"
-                             VerticalScrollBarVisibility="Auto"
-                             FontFamily="NSimSun, SimSun" FontSize="13"
-                             Foreground="#D4D4D4" Padding="0" FocusVisualStyle="{x:Null}"/>
+    <Border Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1"
+            CornerRadius="3" Padding="12,8,8,10">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="2,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="应答日志" Foreground="#9DA0A4" FontSize="12" FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+                <TextBlock x:Name="StatsText" Grid.Column="1" HorizontalAlignment="Right"
+                           VerticalAlignment="Center" Margin="0,0,12,0" FontSize="12"
+                           Foreground="#9DA0A4" Text="发送 0 · 接收 0 行 · ERR 0"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                    <Button x:Name="HelpBtn" Content="指令帮助" Style="{StaticResource LinkButton}"
+                            Click="Help_Click"/>
+                    <Button x:Name="ResetStatsBtn" Content="重置统计" Style="{StaticResource LinkButton}"
+                            Click="ResetStats_Click"/>
+                    <Button x:Name="ClearBtn" Content="清空" Style="{StaticResource LinkButton}"
+                            Click="Clear_Click"/>
+                </StackPanel>
             </Grid>
-        </Border>
-
-        <!-- 手动命令 -->
-        <Grid Grid.Row="1" Margin="0,12,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <Grid>
-                <TextBox x:Name="InputBox" Height="34" Style="{StaticResource FieldBox}"
-                         TextChanged="InputBox_TextChanged" KeyDown="InputBox_KeyDown"/>
-                <TextBlock x:Name="InputHint" Text="输入命令，如 get snap / ctl do=1 1，回车发送"
-                           IsHitTestVisible="False" Foreground="#6F6F6F" FontSize="12"
-                           VerticalAlignment="Center" Margin="10,0,0,0"/>
-            </Grid>
-            <Button Grid.Column="1" x:Name="SendBtn" Content="发送" Width="84" Height="34"
-                    Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Click="Send_Click"/>
+            <RichTextBox x:Name="LogBox" Grid.Row="1"
+                         Background="Transparent" BorderThickness="0"
+                         IsReadOnly="True" IsDocumentEnabled="False"
+                         VerticalScrollBarVisibility="Auto"
+                         FontFamily="NSimSun, SimSun" FontSize="13"
+                         Foreground="#D4D4D4" Padding="0" FocusVisualStyle="{x:Null}"/>
         </Grid>
-    </Grid>
+    </Border>
 </UserControl>

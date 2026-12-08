@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,68 +13,31 @@ namespace ConfigTool.Views
         private static readonly string ConfigFilePath =
             Path.Combine(AppContext.BaseDirectory, "modbus_config.json");
 
-        private readonly ConsoleSession _session;
-        private bool _downloading;
+        private readonly ApiSession _api;
+        private bool _busy;
 
-        public ConfigView(ConsoleSession session)
+        public ConfigView(ApiSession api)
         {
             InitializeComponent();
-            _session = session;
+            _api = api;
             ConfigPathText.Text = "配置文件：" + ConfigFilePath;
-            _session.ConnectedChanged += OnConnectedChanged;
-            _session.LineReceived += OnLineReceived;
-            _session.ConfigDownloadCompleted += OnConfigDownloadCompleted;
-            UpdateState(_session.IsConnected);
+            _api.ConnectedChanged += OnConnectedChanged;
+            UpdateState(_api.IsConnected);
         }
 
         private void OnConnectedChanged(bool connected)
         {
-            _ = Dispatcher.InvokeAsync(() => UpdateState(connected));
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (!connected) _busy = false;
+                UpdateState(connected);
+            });
         }
 
         private void UpdateState(bool connected)
         {
-            ConfigDownloadBtn.IsEnabled = connected;
-            ConfigUploadBtn.IsEnabled = connected;
-            if (!connected) _downloading = false;
-        }
-
-        private void OnConfigDownloadCompleted(byte[] bytes)
-        {
-            _downloading = false;
-            _ = Dispatcher.InvokeAsync(() =>
-            {
-                try
-                {
-                    File.WriteAllBytes(ConfigFilePath, bytes);
-                    SetConfigStatus($"已下载 {bytes.Length} 字节 → {ConfigFilePath}");
-                }
-                catch (Exception ex)
-                {
-                    SetConfigStatus("下载成功但保存失败：" + ex.Message);
-                }
-            });
-        }
-
-        private void OnLineReceived(string line)
-        {
-            const string configPrefix = "OK config ";
-            if (line.StartsWith(configPrefix)
-                && int.TryParse(line.AsSpan(configPrefix.Length), out int size) && size > 0)
-            {
-                SetConfigStatus($"下载中：{size} 字节...");
-                return;
-            }
-            if (_downloading && line.StartsWith("ERR"))
-            {
-                _downloading = false;
-                SetConfigStatus("下载失败，见应答日志");
-                return;
-            }
-            if (line.StartsWith("OK saved"))
-            {
-                SetConfigStatus(line + "（网关重启后生效）");
-            }
+            ConfigDownloadBtn.IsEnabled = connected && !_busy;
+            ConfigUploadBtn.IsEnabled = connected && !_busy;
         }
 
         private void SetConfigStatus(string text)
@@ -88,13 +50,28 @@ namespace ConfigTool.Views
             ConfigStatusText.Text = text;
         }
 
-        private void ConfigDownload_Click(object sender, RoutedEventArgs e)
+        private async void ConfigDownload_Click(object sender, RoutedEventArgs e)
         {
-            if (!_session.IsConnected || _session.IsTransferring) return;
-            if (_session.Send("get config"))
+            if (!_api.IsConnected || _busy) return;
+            _busy = true;
+            UpdateState(true);
+            SetConfigStatus("下载中...");
+            byte[]? bytes = await _api.DownloadConfigAsync();
+            _busy = false;
+            UpdateState(_api.IsConnected);
+            if (bytes == null)
             {
-                _downloading = true;
-                SetConfigStatus("请求配置中...");
+                SetConfigStatus("下载失败，见底部状态");
+                return;
+            }
+            try
+            {
+                File.WriteAllBytes(ConfigFilePath, bytes);
+                SetConfigStatus($"已下载 {bytes.Length} 字节 → {ConfigFilePath}");
+            }
+            catch (Exception ex)
+            {
+                SetConfigStatus("下载成功但保存失败：" + ex.Message);
             }
         }
 
@@ -189,12 +166,12 @@ namespace ConfigTool.Views
                 MessageBox.Show("JSON 格式错误：\n" + ex.Message, "提示");
                 return;
             }
-            SetConfigStatus("验证通过：JSON 格式正确");
+            SetConfigStatus("验证通过：JSON 格式正确（网关上传时还会做完整配置校验）");
         }
 
-        private void ConfigUpload_Click(object sender, RoutedEventArgs e)
+        private async void ConfigUpload_Click(object sender, RoutedEventArgs e)
         {
-            if (!_session.IsConnected || _session.IsTransferring) return;
+            if (!_api.IsConnected || _busy) return;
             if (!File.Exists(ConfigFilePath))
             {
                 SetConfigStatus("文件不存在，请先下载");
@@ -221,10 +198,26 @@ namespace ConfigTool.Views
                 MessageBox.Show("JSON 格式错误，未上传：\n" + ex.Message, "提示");
                 return;
             }
-            byte[] payload = new UTF8Encoding(false).GetBytes(json);
-            if (_session.SendConfig(payload))
+
+            _busy = true;
+            UpdateState(true);
+            SetConfigStatus("已上传，等待网关校验...");
+            string? receipt = await _api.UploadConfigAsync(json);
+            _busy = false;
+            UpdateState(_api.IsConnected);
+            if (receipt == null)
             {
-                SetConfigStatus("已上传，等待网关校验...");
+                SetConfigStatus("上传失败，见底部状态");
+                return;
+            }
+            if (receipt.StartsWith("200"))
+            {
+                SetConfigStatus("保存成功：" + receipt + "（网关重启后生效）");
+            }
+            else
+            {
+                SetConfigStatus("上传失败：" + receipt);
+                MessageBox.Show(receipt, "上传失败");
             }
         }
     }

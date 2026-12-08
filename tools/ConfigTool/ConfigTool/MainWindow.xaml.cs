@@ -2,7 +2,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using ConfigTool.Services;
@@ -13,32 +12,25 @@ namespace ConfigTool
     public partial class MainWindow : Window
     {
         private const int MaxHosts = 5;
-        private const int ConsolePort = 9000;
-        private static readonly int[] Intervals = { 100, 200, 500 };
+        private const int DefaultApiPort = 9100;
         private static readonly string HostsFile = Path.Combine(AppContext.BaseDirectory, "hosts.txt");
 
-        private readonly ConsoleSession _session = new();
+        private readonly ApiSession _api = new();
         private readonly List<string> _hosts = new();
-        private readonly LogWindow _logWindow;
-        private CancellationTokenSource? _autoCts;
-        private volatile bool _auto;
+        private ConsoleWindow? _consoleWindow;
 
         private SnapView? _snapView;
         private ControlView? _controlView;
         private ConfigView? _configView;
-        private ApiView? _apiView;
 
         public MainWindow()
         {
             InitializeComponent();
-            _logWindow = new LogWindow(_session);
             LoadHosts();
-            _session.ConnectedChanged += OnConnectedChanged;
-            _session.LineReceived += OnLineReceived;
-            _session.Notice += Log;
+            _api.ConnectedChanged += OnConnectedChanged;
+            _api.Notice += OnNotice;
             SetConnected(false);
             NavList.SelectedIndex = 0;
-            Log("就绪：确认服务器地址后点「连接」。");
         }
 
         [DllImport("dwmapi.dll")]
@@ -67,90 +59,102 @@ namespace ConfigTool
         {
             _ = Dispatcher.InvokeAsync(() =>
             {
-                if (!connected) StopAutoTest();
                 SetConnected(connected);
+                if (connected)
+                {
+                    _ = EnsureConsoleWindow().AutoConnectAsync();
+                }
+                else
+                {
+                    _consoleWindow?.DisconnectSession("API 已断开");
+                }
             });
         }
 
-        private void OnLineReceived(string line)
+        private void OnNotice(string message)
         {
-            int length = Encoding.UTF8.GetByteCount(line);
-            bool isError = line.StartsWith("ERR");
-            if (!_auto || isError) Log($"<< {line}  [{length}字节]");
+            _ = Dispatcher.InvokeAsync(() => MessageText.Text = message);
         }
 
         private async void Connect_Click(object sender, RoutedEventArgs e)
         {
-            if (_session.IsConnected) return;
+            if (_api.IsConnected) return;
             string host = HostCombo.Text.Trim();
             if (host.Length == 0) host = "127.0.0.1";
+            string token = TokenBox.Text.Trim();
 
             ConnectBtn.IsEnabled = false;
-            Log($"正在连接 {host}:{ConsolePort} ...");
-            string? error = await _session.ConnectAsync(host, ConsolePort);
+            MessageText.Text = $"正在连接 http://{host}:{DefaultApiPort} ...";
+            string? error = await _api.ConnectAsync(host, DefaultApiPort, token);
             if (error == null)
             {
-                _session.ResetStats();
                 RememberHost(host);
-                Log($"已连接 {host}:{ConsolePort}");
+                MessageText.Text = $"已连接 http://{host}:{DefaultApiPort}"
+                    + $"（{_api.ServerInfo.Service} {_api.ServerInfo.Version}，"
+                    + $"{_api.ServerInfo.Points} 点）";
             }
             else
             {
                 SetConnected(false);
-                Log(error);
+                MessageText.Text = error;
             }
         }
 
         private void Disconnect_Click(object sender, RoutedEventArgs e)
         {
-            _session.Disconnect("已手动断开");
+            _api.Disconnect("已手动断开");
         }
 
         private void SetConnected(bool connected)
         {
             ConnectBtn.IsEnabled = !connected;
             DisconnectBtn.IsEnabled = connected;
-            AutoTestBtn.IsEnabled = connected;
             HostCombo.IsEnabled = !connected;
+            TokenBox.IsEnabled = !connected;
             StatusText.Text = connected ? "已连接" : "未连接";
             StatusText.Foreground = (Brush)FindResource(connected ? "StatusOnlineBrush" : "TextSecondaryBrush");
             StatusDot.Fill = (Brush)FindResource(connected ? "StatusOnlineBrush" : "StatusOfflineBrush");
             StatusCapsule.Background = (Brush)FindResource(connected ? "StatusOnlineBgBrush" : "StatusOfflineBgBrush");
         }
 
-        private void NavList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void NavList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
             if (MainContent == null) return;
             switch (NavList.SelectedIndex)
             {
                 case 0:
-                    _snapView ??= new SnapView(_session);
+                    _snapView ??= new SnapView(_api);
                     MainContent.Content = _snapView;
                     break;
                 case 1:
-                    _controlView ??= new ControlView(_session);
+                    _controlView ??= new ControlView(_api);
                     MainContent.Content = _controlView;
                     break;
                 case 2:
-                    _configView ??= new ConfigView(_session);
+                    _configView ??= new ConfigView(_api);
                     MainContent.Content = _configView;
-                    break;
-                case 3:
-                    _apiView ??= new ApiView(_session);
-                    MainContent.Content = _apiView;
                     break;
             }
         }
 
-        private void OpenLog_Click(object sender, RoutedEventArgs e)
+        private ConsoleWindow EnsureConsoleWindow()
         {
-            if (_logWindow.Owner == null) _logWindow.Owner = this;
-            _logWindow.ShowAndActivate();
+            if (_consoleWindow == null)
+            {
+                string host = HostCombo.Text.Trim();
+                if (host.Length == 0) host = "127.0.0.1";
+                _consoleWindow = new ConsoleWindow(_api, host) { Owner = this };
+            }
+            return _consoleWindow;
         }
 
-        private void Log(string message)
+        private void Console_Click(object sender, RoutedEventArgs e)
         {
-            _logWindow.Append(message);
+            string host = HostCombo.Text.Trim();
+            if (host.Length == 0) host = "127.0.0.1";
+            ConsoleWindow console = EnsureConsoleWindow();
+            console.UpdateHost(host);
+            console.ShowAndActivate();
         }
 
         private void LoadHosts()
@@ -169,7 +173,7 @@ namespace ConfigTool
             }
             catch (Exception ex)
             {
-                Log($"读取地址记录失败：{ex.Message}");
+                MessageText.Text = $"读取地址记录失败：{ex.Message}";
             }
             RefreshHostItems();
             HostCombo.Text = _hosts.Count > 0 ? _hosts[0] : "192.168.1.157";
@@ -186,7 +190,7 @@ namespace ConfigTool
             }
             catch (Exception ex)
             {
-                Log($"保存地址记录失败：{ex.Message}");
+                MessageText.Text = $"保存地址记录失败：{ex.Message}";
             }
             RefreshHostItems();
             HostCombo.Text = host;
@@ -198,77 +202,10 @@ namespace ConfigTool
             foreach (string host in _hosts) HostCombo.Items.Add(host);
         }
 
-        private void AutoTest_Click(object sender, RoutedEventArgs e)
-        {
-            if (_auto) StopAutoTest();
-            else StartAutoTest();
-        }
-
-        private void StartAutoTest()
-        {
-            if (!_session.IsConnected || _auto) return;
-            _autoCts = new CancellationTokenSource();
-            _auto = true;
-            _session.ResetStats();
-            AutoTestBtn.Content = "停止自动测试";
-            Log("自动测试已启动：ctl do=0..3 / get snap，间隔 100/200/500ms 随机");
-            var token = _autoCts.Token;
-            _ = Task.Run(() => AutoTestLoopAsync(token));
-        }
-
-        private void StopAutoTest()
-        {
-            if (!_auto) return;
-            _auto = false;
-            _autoCts?.Cancel();
-            _autoCts = null;
-            AutoTestBtn.Content = "开始自动测试";
-            Log("自动测试已停止");
-        }
-
-        private async Task AutoTestLoopAsync(CancellationToken token)
-        {
-            var random = new Random();
-            while (!token.IsCancellationRequested && _session.IsConnected)
-            {
-                if (_session.IsTransferring)
-                {
-                    try
-                    {
-                        await Task.Delay(200, token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                    continue;
-                }
-                string command = random.Next(2) == 0
-                    ? $"ctl do={random.Next(4)} {random.Next(2)}"
-                    : "get snap";
-                if (!_session.Send(command)) break;
-                long sent = _session.SentCount;
-                if (sent % 100 == 0)
-                {
-                    Log($"统计：发送 {sent}，接收 {_session.LineCount} 行，"
-                        + $"ERR {_session.ErrCount}");
-                }
-                try
-                {
-                    await Task.Delay(Intervals[random.Next(Intervals.Length)], token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-            }
-        }
-
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            _autoCts?.Cancel();
-            _logWindow.CloseForApp();
-            _session.Disconnect("窗口关闭");
+            _consoleWindow?.CloseForApp();
+            _api.Disconnect("窗口关闭");
         }
     }
 }

@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 
 #include <nlohmann/json.hpp>
 
@@ -24,6 +27,7 @@ const std::size_t kRestHeadroom = 2;                      // 池 = min(max_clien
 
 double round1(double value) { return std::round(value * 10.0) / 10.0; }
 const std::size_t kAlarmKeep = 64;                        // 报警环形队列保留条数
+const std::size_t kMaxConfigBytes = 1048576;              // 配置文件上限：1 MiB
 
 int64_t epoch_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -110,15 +114,23 @@ json point_json(uint32_t id, const std::string& name, const std::string& label,
     return point;
 }
 
-// 报警事件 JSON：level 取 high/low/restore（恢复），ts 为触发值的采集时间。
-std::string alarm_json(const CompiledTags& tags, const AlarmState& state) {
-    const TagDef* tag = tags.table.find(state.tag_id);
-    const std::string fallback = "tag" + std::to_string(state.tag_id);
-
+// 报警事件 JSON：code 为报警码（上位机识别），rule 为规则名（同一 tag 多规则时区分），
+// level 取 high/low/restore（恢复），ts 为触发值的采集时间；name/label 为监控点位（含计算点）。
+std::string alarm_json(const CompiledTags& tags, const ModbusConfig& config,
+                       const AlarmState& state) {
     json ev;
+    const std::vector<AlarmRuleConfig>& rules = config.alarm_rules();
+    if (state.rule_index < rules.size()) {
+        ev["code"] = rules[state.rule_index].code;
+        ev["rule"] = rules[state.rule_index].name;
+        ev["rule_label"] = display_name(rules[state.rule_index]);
+    } else {
+        ev["code"] = 0;
+        ev["rule"] = "rule" + std::to_string(state.rule_index);
+    }
     ev["tag_id"] = state.tag_id;
-    ev["name"] = tag != nullptr ? tag_name(*tag) : fallback;
-    ev["label"] = tag != nullptr ? tag_label(*tag) : fallback;
+    ev["name"] = point_name(tags, state.tag_id);
+    ev["label"] = point_label(tags, state.tag_id);
     ev["level"] = state.level == AlarmLevel::High
                       ? "high"
                       : (state.level == AlarmLevel::Low ? "low" : "restore");
@@ -152,7 +164,7 @@ ApiServer::~ApiServer() {
 bool ApiServer::start(const ApiConfig& api_config, const CompiledTags& tags,
                       const ModbusConfig& config, ValuesSource values,
                       Executor executor, const ControlLoop* control,
-                      std::string& error) {
+                      const std::string& config_path, std::string& error) {
     error.clear();
     if (running_) {
         error = "api 已在运行";
@@ -165,6 +177,7 @@ bool ApiServer::start(const ApiConfig& api_config, const CompiledTags& tags,
     values_ = std::move(values);
     executor_ = std::move(executor);
     control_ = control;
+    config_path_ = config_path;
 
     server_.reset(new httplib::Server());
     const std::size_t pool_size = std::min<std::size_t>(
@@ -252,6 +265,22 @@ void ApiServer::setup_routes() {
                                      "application/json; charset=utf-8");
                  });
 
+    server_->Get("/api/v1/alarm",
+                 [this](const httplib::Request&, httplib::Response& res) {
+                     res.set_content(build_alarm_json(),
+                                     "application/json; charset=utf-8");
+                 });
+
+    server_->Get("/api/v1/config",
+                 [this](const httplib::Request&, httplib::Response& res) {
+                     handle_config_get(res);
+                 });
+
+    server_->Put("/api/v1/config",
+                 [this](const httplib::Request& req, httplib::Response& res) {
+                     handle_config_put(req, res);
+                 });
+
     server_->Get("/api/v1/sys",
                  [this](const httplib::Request&, httplib::Response& res) {
                      SysStatus status;
@@ -314,7 +343,7 @@ void ApiServer::setup_routes() {
                      res.set_header("Cache-Control", "no-cache");
                      res.set_header("X-Accel-Buffering", "no");
                      res.set_chunked_content_provider(
-                         "text/event-stream",
+                         "text/event-stream; charset=utf-8",
                          [this](std::size_t, httplib::DataSink& sink) {
                              return stream_pump(sink);
                          },
@@ -337,6 +366,87 @@ bool ApiServer::authorized(const httplib::Request& req) const {
     const std::string auth = req.get_header_value("Authorization");
     if (auth == "Bearer " + api_config_.token) return true;
     return req.get_param_value("token") == api_config_.token;
+}
+
+void ApiServer::handle_config_get(httplib::Response& res) {
+    if (config_path_.empty()) {
+        set_json(res, error_body("config path not set"), 500);
+        return;
+    }
+    std::ifstream in(config_path_.c_str(), std::ios::binary);
+    if (!in) {
+        set_json(res, error_body("read config failed"), 500);
+        return;
+    }
+    std::ostringstream text;
+    text << in.rdbuf();
+    if (in.bad()) {
+        set_json(res, error_body("read config failed"), 500);
+        return;
+    }
+    res.set_content(text.str(), "application/json; charset=utf-8");
+}
+
+void ApiServer::handle_config_put(const httplib::Request& req, httplib::Response& res) {
+    if (config_path_.empty()) {
+        set_json(res, error_body("config path not set"), 500);
+        return;
+    }
+    if (req.body.empty()) {
+        set_json(res, error_body("config body empty"), 400);
+        return;
+    }
+    if (req.body.size() > kMaxConfigBytes) {
+        set_json(res, error_body("config too large"), 400);
+        return;
+    }
+
+    const std::string tmp_path = config_path_ + ".new";
+    {
+        std::ofstream out(tmp_path.c_str(), std::ios::binary | std::ios::trunc);
+        if (!out) {
+            set_json(res, error_body("write config failed"), 500);
+            return;
+        }
+        out.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+        out.close();
+        if (!out) {
+            std::remove(tmp_path.c_str());
+            set_json(res, error_body("write config failed"), 500);
+            return;
+        }
+    }
+
+    // 先校验再替换：校验失败保留原文件不动
+    ModbusConfig uploaded;
+    std::string err;
+    if (!uploaded.load_config(tmp_path, err)) {
+        std::remove(tmp_path.c_str());
+        set_json(res, error_body(err), 400);
+        return;
+    }
+    CompiledTags compiled;
+    if (!compile_tags(uploaded, compiled, err)) {
+        std::remove(tmp_path.c_str());
+        set_json(res, error_body(err), 400);
+        return;
+    }
+
+    const std::string bak_path = config_path_ + ".bak";
+    std::remove(bak_path.c_str());
+    std::rename(config_path_.c_str(), bak_path.c_str());
+    std::remove(config_path_.c_str());       // Windows 下 rename 目标须不存在
+    if (std::rename(tmp_path.c_str(), config_path_.c_str()) != 0) {
+        std::remove(tmp_path.c_str());
+        set_json(res, error_body("save config failed"), 500);
+        return;
+    }
+
+    json body;
+    body["Status"] = "saved";
+    body["Bytes"] = static_cast<int64_t>(req.body.size());
+    body["Message"] = "restart to apply";
+    set_json(res, body);
 }
 
 void ApiServer::handle_ctl(const httplib::Request& req, httplib::Response& res) {
@@ -552,6 +662,7 @@ std::string ApiServer::build_control_json() const {
             item["do_no"] = ch.do_no;
             item["name"] = ch.name;
             item["label"] = ch.label;
+            item["power_on"] = ch.power_on;
             do_list.push_back(std::move(item));
         }
         for (const auto& ch : control_cfg->di_channels) {
@@ -564,6 +675,48 @@ std::string ApiServer::build_control_json() const {
     }
     root["do"] = std::move(do_list);
     root["di"] = std::move(di_list);
+    return root.dump();
+}
+
+std::string ApiServer::build_alarm_json() const {
+    json root;
+    json rules = json::array();
+    if (config_ != nullptr) {
+        for (const auto& rule : config_->alarm_rules()) {
+            json item;
+            item["code"] = rule.code;
+            item["name"] = rule.name;
+            item["label"] = display_name(rule);
+            item["enable"] = rule.enable;
+            item["delay"] = rule.delay;
+            item["tag"] = rule.tag;
+
+            json cond;
+            if (rule.condition.type == AlarmCondition::Type::Status) {
+                cond["type"] = "status";
+                cond["value"] = rule.condition.value;
+            } else if (rule.condition.has_max) {
+                cond["type"] = "limit";
+                cond["max"] = rule.condition.max_value;
+            } else {
+                cond["type"] = "limit";
+                cond["min"] = rule.condition.min_value;
+            }
+            item["condition"] = std::move(cond);
+
+            if (rule.has_linkage) {
+                json linkage;
+                linkage["do_no"] = rule.linkage.do_no;
+                linkage["target"] = rule.linkage.target;
+                linkage["restore"] = rule.linkage.restore;
+                item["linkage"] = std::move(linkage);
+            }
+            rules.push_back(std::move(item));
+        }
+    }
+    root["count"] = rules.size();
+    root["rules"] = std::move(rules);
+    root["timestamp"] = epoch_ms();
     return root.dump();
 }
 
@@ -615,7 +768,7 @@ bool ApiServer::stream_pump(httplib::DataSink& sink) {
                 if (entry.first <= last_alarm) continue;
                 last_alarm = entry.first;
                 frames.push_back("event: alarm\ndata: " +
-                                 alarm_json(*tags_, entry.second) + "\n\n");
+                                 alarm_json(*tags_, *config_, entry.second) + "\n\n");
             }
             if (first || snap_version_ != last_version) {
                 frames.push_back("event: snap\ndata: " + snap_json_ + "\n\n");

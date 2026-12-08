@@ -1,5 +1,7 @@
 #include "tag/TagCompiler.h"
 
+#include <utility>
+
 namespace {
 
 // 与 console / 快照显示一致的点位全名：整寄存器 reg.name；位点位 reg.name.bit.name
@@ -80,9 +82,41 @@ bool compile_tags(const ModbusConfig& cfg, CompiledTags& out, std::string& error
             }
             def.input_ids.push_back(it->second);
         }
+        name_to_id.emplace(formula.name, def.id);
         out.computed.push_back(def);
     }
+    out.name_to_id = std::move(name_to_id);
     return true;
+}
+
+std::string point_name(const CompiledTags& compiled, uint32_t id) {
+    const TagDef* tag = compiled.table.find(id);
+    if (tag != nullptr) return tag_full_name(*tag);
+    for (const auto& def : compiled.computed) {
+        if (def.id == id) return def.formula->name;
+    }
+    return "tag" + std::to_string(id);
+}
+
+std::string point_label(const CompiledTags& compiled, uint32_t id) {
+    const TagDef* tag = compiled.table.find(id);
+    if (tag != nullptr) {
+        const RegisterConfig& reg = *tag->reg;
+        if (tag->bit_index >= 0) {
+            for (const auto& bit : reg.bits) {
+                if (bit.bit == tag->bit_index) {
+                    return display_name(reg) + "." + display_name(bit);
+                }
+            }
+            return display_name(reg) + "#" +
+                   std::to_string(static_cast<int>(tag->bit_index));
+        }
+        return display_name(reg);
+    }
+    for (const auto& def : compiled.computed) {
+        if (def.id == id) return display_name(*def.formula);
+    }
+    return "tag" + std::to_string(id);
 }
 
 const BlockConfig* find_block(const ModbusConfig& cfg, const TagDef& tag) {

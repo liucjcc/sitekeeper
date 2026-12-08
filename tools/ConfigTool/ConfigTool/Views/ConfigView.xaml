@@ -14,7 +14,7 @@
                             Style="{StaticResource SecondaryButton}" Click="ConfigValidate_Click"/>
                     <Button x:Name="ConfigUploadBtn" Content="上传配置" Width="96" Margin="8,0,0,0"
                             Style="{StaticResource PrimaryButton}" Click="ConfigUpload_Click"/>
-                    <TextBlock x:Name="ConfigStatusText" Text="连接后可下载网关配置"
+                    <TextBlock x:Name="ConfigStatusText" Text="连接 API 后可下载网关配置"
                                Margin="14,0,0,0" VerticalAlignment="Center" FontSize="12"
                                Foreground="{StaticResource TextSecondaryBrush}"/>
                 </StackPanel>

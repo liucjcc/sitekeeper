@@ -92,6 +92,13 @@ int main(int argc, char** argv) {
                   << "（已尝试当前目录及可执行文件上级目录）\n";
         return 1;
     }
+    const std::string app_requested = "config/app_config.json";
+    const std::string app_config_path = resolve_config_path(app_requested);
+    if (app_config_path.empty()) {
+        std::cout << "找不到应用配置文件: " << app_requested
+                  << "（已尝试当前目录及可执行文件上级目录）\n";
+        return 1;
+    }
 
     std::signal(SIGINT, on_exit_signal);
 #ifdef SIGTERM
@@ -100,7 +107,7 @@ int main(int argc, char** argv) {
 
     AppManager app;
     std::string error;
-    if (!app.start(config_path, error)) {
+    if (!app.start(config_path, app_config_path, error)) {
         std::cout << "启动失败: " << error << "\n";
         return 1;
     }

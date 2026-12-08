@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "alarm/AlarmEvaluator.h"
+#include "app/AppConfig.h"
 #include "control/ControlTypes.h"
 #include "snap/PointValue.h"
 #include "tag/ModbusConfig.h"
@@ -36,6 +37,10 @@ class DataSink;
 //   GET  /api/v1/hello        服务信息
 //   GET  /api/v1/control      控制通道定义（DO/DI 路号 + name/label，随站点配置），
 //                             平台/HMI/第三方据此显示现场实际接线设备
+//   GET  /api/v1/alarm        报警规则配置（code/name/label/enable/tag/condition/linkage）
+//   GET  /api/v1/config       配置文件原文（JSON 文本）
+//   PUT  /api/v1/config       上传配置文件（body 为原文）：校验通过后备份 .bak 并替换，
+//                             重启后生效（语义同 console put config）
 //   GET  /api/v1/snap         全部点位最新值 + DO/DI 状态（JSON；控制块内通道带 name/label）
 //   GET  /api/v1/sys          系统资源快照（CPU/内存/磁盘/负载/运行时长，JSON；
 //                             CPU 占用需约 200ms 采样窗口）
@@ -77,12 +82,14 @@ public:
      * @param[in]  values     快照值提供者（通常包 SnapshotStore::all）。
      * @param[in]  executor   控制执行器；为空时 ctl 回 control not running。
      * @param[in]  control    控制回路（取 DO/DI 状态；未运行时传 nullptr）。
+     * @param[in]  config_path 配置文件路径（GET/PUT /api/v1/config 用）。
      * @param[out] error      失败原因（端口被占用等）。
      * @return 成功返回 true。
      */
     bool start(const ApiConfig& api_config, const CompiledTags& tags,
                const ModbusConfig& config, ValuesSource values, Executor executor,
-               const ControlLoop* control, std::string& error);
+               const ControlLoop* control, const std::string& config_path,
+               std::string& error);
 
     /**
      * @brief 停止监听、唤醒并断开全部 SSE 连接（可重复调用）。
@@ -125,6 +132,19 @@ private:
     void handle_ctl_query(const httplib::Request& req, httplib::Response& res);
 
     /**
+     * @brief GET /api/v1/config：返回配置文件原文。
+     * @param[out] res 响应（原文 JSON 文本或错误体）。
+     */
+    void handle_config_get(httplib::Response& res);
+
+    /**
+     * @brief PUT /api/v1/config：校验（load_config + compile_tags）后备份替换。
+     * @param[in]  req 请求（body 为配置原文，上限 1MiB）。
+     * @param[out] res 响应（saved 回执或错误体）。
+     */
+    void handle_config_put(const httplib::Request& req, httplib::Response& res);
+
+    /**
      * @brief 生成快照 JSON（seq/ts/points/computed/control）。
      *
      * seq 为 API 帧序号（每次生成自增）；root ts 为生成时刻；
@@ -140,6 +160,13 @@ private:
      * @return JSON 文本。
      */
     std::string build_control_json() const;
+
+    /**
+     * @brief 生成报警规则配置 JSON（count/rules[]；condition 按 limit(max|min)/status 输出，
+     *        配置了联动时附带 linkage{do_no,target,restore}）。
+     * @return JSON 文本。
+     */
+    std::string build_alarm_json() const;
 
     /**
      * @brief 广播线程：按 interval_ms 周期重建共享快照并唤醒 SSE 连接。
@@ -166,6 +193,7 @@ private:
     ValuesSource values_;
     Executor executor_;
     const ControlLoop* control_ = nullptr;
+    std::string config_path_;
 
     std::unique_ptr<httplib::Server> server_;
     std::thread listen_thread_;

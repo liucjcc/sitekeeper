@@ -1,11 +1,13 @@
 # SiteKeeper API 接口文档
 
-版本：1.0（2026-12-08，对应 ApiServer 当前实现）
+版本：1.3（2026-12-08，新增 GET/PUT /api/v1/config 配置文件读写）
 
 SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，用于：
 
 - 读取全部点位实时值（拉取或订阅推送）
 - 读取 DO/DI 通道定义（现场接线设备名称随站点配置）
+- 读取报警规则配置（条件/联动随站点配置）
+- 下载/上传配置文件（校验后保存，重启生效）
 - 执行 DO 控制指令（同步回执，带幂等保护）
 - 订阅告警事件（等级变化实时推送）
 
@@ -80,8 +82,8 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
   "model": "ZQWL-IO-CN1R4",
   "timestamp": 1796663304096,
   "do": [
-    { "do_no": 0, "name": "ac1", "label": "空调1" },
-    { "do_no": 2, "name": "fan", "label": "排气扇" }
+    { "do_no": 0, "name": "ac1", "label": "空调1", "power_on": "last" },
+    { "do_no": 2, "name": "fan", "label": "排气扇", "power_on": "off" }
   ],
   "di": [
     { "di_no": 4, "name": "door_magnet", "label": "门磁" }
@@ -94,12 +96,89 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 | model | 模块型号；空串 = 默认 8 路设备；`ZQWL-IO-CN1R4` = 4 路 |
 | do[] / di[] | 仅列出配置中定义过的通道；`do_no`/`di_no` 即路号索引（0 起） |
 | name / label | 英文标识 / 中文显示名（label 可空，显示时回退 name） |
+| power_on | 该路上电恢复策略：`off`（默认断开）/ `on`（闭合）/ `last`（恢复断电前状态，网关落盘记忆） |
 
 无 `control` 配置节时返回 `{"model":"","do":[],"di":[],...}`（200）。控制未运行时本接口**仍可查询**（元数据与运行状态无关）。
 
 ---
 
-## 4. GET /api/v1/snap — 快照（拉取）
+## 4. GET /api/v1/alarm — 报警规则配置
+
+报警规则随站点配置（`modbus_config.json` 根级 `alarm` 数组），网关运行时对外提供。平台/HMI/第三方据此展示报警清单与条件，事件推送见 `/api/v1/stream` 的 `event: alarm`。
+
+```json
+{
+  "count": 2,
+  "rules": [
+    {
+      "code": 1001,
+      "name": "temp_high",
+      "label": "库温过高",
+      "enable": true,
+      "delay": 10,
+      "tag": "ambient_temp",
+      "condition": { "type": "limit", "max": 30.0 },
+      "linkage": { "do_no": 1, "target": true, "restore": true }
+    },
+    {
+      "code": 1002,
+      "name": "door_open",
+      "label": "门磁",
+      "enable": true,
+      "delay": 0,
+      "tag": "door_magnet.state",
+      "condition": { "type": "status", "value": 0 }
+    }
+  ],
+  "timestamp": 1796663304096
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| count | 规则条数 |
+| rules[] | 按配置顺序列出全部规则 |
+| code | 报警码（上位机识别报警内容，1..999999 全局唯一） |
+| name / label | 规则英文标识 / 中文显示名（label 未配置时回退 name） |
+| enable | 规则是否启用（停用规则不参与评测，但仍列出） |
+| delay | 延时确认秒数（0~600，默认 5）；`0` = 立即报警，条件持续满足满该时长才报警，恢复立即 |
+| tag | 监控点位全名（与 snap `points[].name` 对应；位点位为 `reg.bit` 形式，计算点亦可） |
+| condition.type | `"limit"`：数值阈值；`"status"`：位点位电平 |
+| condition.max / min | limit 条件二选一：`max` = value 大于该值报高；`min` = value 小于该值报低 |
+| condition.value | status 条件：报警电平 0/1（位等于该值时报警） |
+| linkage | 可选，仅配置联动时出现：`do_no` 动作 DO 路号，`target` 触发写入值，`restore` 恢复复位值 |
+
+无 `alarm` 配置时返回 `{"count":0,"rules":[],"timestamp":...}`（200）。
+
+---
+
+## 5. GET /api/v1/config — 下载配置文件
+
+返回网关正在使用的配置文件原文（`modbus_config.json`，body 即 JSON 文本本身，无包装对象），供 ConfigTool 等工具编辑 / 备份。
+
+- 响应 `Content-Type: application/json; charset=utf-8`
+- 读取失败（文件缺失 / 无权限）返回 500 `{"Status":"error","Message":"read config failed"}`
+
+---
+
+## 6. PUT /api/v1/config — 上传配置文件
+
+body 为配置文件原文（上限 1 MiB）。网关先写入临时文件并完整校验（JSON 解析 + 配置校验 + 点表编译），通过后原文件备份为 `.bak` 并替换；**重启后生效**，与 console `put config` 语义一致。校验失败保留原文件不动。
+
+成功（HTTP 200）：
+
+```json
+{ "Status": "saved", "Bytes": 4831, "Message": "restart to apply" }
+```
+
+| 码 | 场景 |
+|---|---|
+| 400 | body 为空 / 超过 1 MiB / 配置校验失败（Message 为具体原因） |
+| 500 | 临时文件写入或替换失败 |
+
+---
+
+## 7. GET /api/v1/snap — 快照（拉取）
 
 ```json
 {
@@ -135,7 +214,7 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 
 ---
 
-## 5. GET /api/v1/sys — 系统资源
+## 8. GET /api/v1/sys — 系统资源
 
 网关自身的资源快照（CPU 占用需约 200ms 采样窗口，响应约有 0.2s 延迟；建议客户端轮询间隔 ≥1s）。
 
@@ -167,11 +246,11 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 
 ---
 
-## 6. GET /api/v1/stream — SSE 实时推送
+## 9. GET /api/v1/stream — SSE 实时推送
 
-响应：`Content-Type: text/event-stream`，服务端主动推送，单连接可同时接收快照与告警。
+响应：`Content-Type: text/event-stream; charset=utf-8`，服务端主动推送，单连接可同时接收快照与告警。
 
-### 6.1 事件类型
+### 9.1 事件类型
 
 **`event: snap`** — 快照帧，字段与 `/api/v1/snap` 完全相同。
 
@@ -181,31 +260,35 @@ SiteKeeper 内置 HTTP/SSE 服务，供平台、HMI、第三方系统直连，�
 **`event: alarm`** — 告警等级变化（事件驱动，仅变化时推送）：
 
 ```json
-{ "tag_id": 0, "name": "temperature", "label": "温度",
+{ "code": 1001, "rule": "temp_high", "rule_label": "温度过高开排气扇",
+  "tag_id": 0, "name": "temperature", "label": "温度",
   "level": "high", "value": 700000.0, "ts": 1796662572544 }
 ```
 
 | 字段 | 说明 |
 |---|---|
+| code | 报警码（配置 `alarm[].code`，上位机识别报警内容） |
+| rule / rule_label | 告警规则英文名 / 中文显示名（配置 `alarm[].name` / `label`） |
 | tag_id | 点位 id（与 snap points[].id 对应） |
-| level | `"high"`（高于上限）/ `"low"`（低于下限）/ `"restore"`（恢复） |
+| name / label | 点位全名 / 中文显示名（计算点亦可） |
+| level | `"high"`（报高）/ `"low"`（报低）/ `"restore"`（恢复） |
 | value / ts | 触发值及其采集时间 |
 
 - 报警环形队列保留最近 **64 条**：新连接建立时先补发队列内历史报警，再推实时
 - 服务端空闲 15 秒发送注释帧 `: ping`（客户端应忽略）
 
-### 6.2 示例报文
+### 9.2 示例报文
 
 ```
 event: alarm
-data: {"tag_id":0,"name":"temperature","label":"温度","level":"high","value":700000.0,"ts":1796662572544}
+data: {"code":1001,"rule":"temp_high","rule_label":"温度过高开排气扇","tag_id":0,"name":"temperature","label":"温度","level":"high","value":700000.0,"ts":1796662572544}
 
 event: snap
 data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{...}}
 
 ```
 
-### 6.3 连接管理
+### 9.3 连接管理
 
 - 并发上限 `max_clients`（且不超过线程池-1 = 3），超出返回 503（错误体 `stream clients limit`）
 - 客户端断开后服务端自动清理；断线重连会丢失中间快照帧，报警可经环形队列补发（最多 64 条）
@@ -213,9 +296,9 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 
 ---
 
-## 7. POST /api/v1/ctl — 控制指令
+## 10. POST /api/v1/ctl — 控制指令
 
-### 7.1 请求
+### 10.1 请求
 
 ```json
 { "cmd_id": "6f1c2ab34d5e4f009a1b2c3d4e5f6789", "do": 2, "value": 1 }
@@ -227,7 +310,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 | do | 是 | DO 路号 0~7 |
 | value | 是 | 1 = 合闸 / 0 = 断开 |
 
-### 7.2 成功回执（HTTP 200）
+### 10.2 成功回执（HTTP 200）
 
 ```json
 {
@@ -243,7 +326,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 - `Result.actual_di`：仅配置了反馈 DI 的通道才出现
 - 执行失败（写失败/反馈超时等）HTTP 仍为 200，`Status="error"`，`Message` 见下表
 
-### 7.3 Message 错误文案
+### 10.3 Message 错误文案
 
 | Message | 含义 | HTTP |
 |---|---|---|
@@ -257,7 +340,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 | device busy | 另一条指令执行中 | 409 |
 | unauthorized | 令牌缺失/错误 | 401 |
 
-### 7.4 幂等语义
+### 10.4 幂等语义
 
 - 缓存最近 **64 条**回执，TTL **10 分钟**
 - 同 `cmd_id` 同参数重发：直接返回缓存回执（`Timestamp` 不变），不重复执行
@@ -266,9 +349,9 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 
 ---
 
-## 8. GET /api/v1/ctl/{cmd_id} — 查询回执
+## 11. GET /api/v1/ctl/{cmd_id} — 查询回执
 
-返回该 `cmd_id` 的缓存回执（HTTP 200，格式同 6.2）；不存在或已过期返回 404：
+返回该 `cmd_id` 的缓存回执（HTTP 200，格式同 10.2）；不存在或已过期返回 404：
 
 ```json
 { "Status": "error", "Message": "not found" }
@@ -276,7 +359,7 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 
 ---
 
-## 9. HTTP 状态码汇总
+## 12. HTTP 状态码汇总
 
 | 码 | 场景 |
 |---|---|
@@ -285,11 +368,12 @@ data: {"seq":43,"ts":1796663304096,"points":[...],"computed":[...],"control":{..
 | 401 | 令牌缺失或错误 |
 | 404 | 回执缓存未命中 |
 | 409 | id conflict / device busy |
+| 500 | config 读写失败 / sys 采集失败 |
 | 503 | 控制未运行（ctl）/ SSE 并发超限（stream） |
 
 ---
 
-## 10. curl 示例
+## 13. curl 示例
 
 ```bash
 # 服务信息
@@ -297,6 +381,17 @@ curl http://192.168.1.157:9100/api/v1/hello
 
 # 控制通道定义
 curl http://192.168.1.157:9100/api/v1/control
+
+# 报警规则配置
+curl http://192.168.1.157:9100/api/v1/alarm
+
+# 下载配置文件
+curl http://192.168.1.157:9100/api/v1/config -o modbus_config.json
+
+# 上传配置文件（校验通过后保存，重启生效）
+curl -X PUT http://192.168.1.157:9100/api/v1/config \
+     -H "Content-Type: application/json" \
+     --data-binary @modbus_config.json
 
 # 快照
 curl http://192.168.1.157:9100/api/v1/snap

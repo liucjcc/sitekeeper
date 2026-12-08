@@ -119,24 +119,6 @@ bool parse_register(const json& jr,
         }
     }
 
-    if (jr.contains("limit")) {
-        const auto& jl = jr["limit"];
-        reg.has_limit = true;
-        reg.limit.min_limit = jl.value("min_limit", 0.0);
-        reg.limit.max_limit = jl.value("max_limit", 0.0);
-    }
-
-    if (jr.contains("alarm")) {
-        const auto& ja = jr["alarm"];
-        if (!ja.is_object()) {
-            error = where + ": 'alarm' 必须是对象";
-            return false;
-        }
-        reg.alarm.enable = true;
-        reg.alarm.bit = ja.value("bit", -1);
-        reg.alarm.edge = ja.value("edge", std::string("high"));
-    }
-
     if (jr.contains("bits")) {
         if (!jr["bits"].is_array()) {
             error = where + ": 'bits' 必须是数组";
@@ -290,6 +272,11 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
             dc.do_no = static_cast<uint8_t>(jd["do_no"].get<int>());
             dc.name = jd.value("name", std::string());
             dc.label = jd.value("label", std::string());
+            dc.power_on = jd.value("power_on", std::string("off"));
+            if (dc.power_on != "off" && dc.power_on != "on" && dc.power_on != "last") {
+                error = where + ": power_on 须为 off/on/last";
+                return false;
+            }
             dc.confirm_di = jd.value("confirm_di", -1);
             dc.confirm_value = jd.value("confirm_value", 1);
             dc.confirm_timeout_ms = jd.value("confirm_timeout_ms", 5000);
@@ -321,61 +308,117 @@ bool parse_control(const json& jc, ControlConfig& out, std::string& error) {
     return true;
 }
 
-bool parse_console(const json& jc, ConsoleConfig& out, std::string& error) {
-    if (!jc.is_object()) {
-        error = "console 必须是对象";
-        return false;
-    }
-    out.port = jc.value("port", 9000);
-    return true;
-}
-
-bool parse_api(const json& ja, ApiConfig& out, std::string& error) {
-    if (!ja.is_object()) {
-        error = "api 必须是对象";
-        return false;
-    }
-    out.port = ja.value("port", 9100);
-    out.token = ja.value("token", std::string());
-    out.stream_interval_ms = ja.value("stream_interval_ms", 1000);
-    out.max_clients = ja.value("max_clients", 2);
-    return true;
-}
-
-bool parse_linkage(const json& jl, std::vector<LinkageConfig>& out, std::string& error) {
-    if (!jl.is_array()) {
-        error = "linkage 必须是数组";
+bool parse_alarm_rules(const json& ja, std::vector<AlarmRuleConfig>& out,
+                       std::string& error) {
+    if (!ja.is_array()) {
+        error = "alarm 必须是数组";
         return false;
     }
     int idx = 0;
-    for (const auto& jr : jl) {
-        std::string where = "linkage[" + std::to_string(idx) + "]";
+    for (const auto& jr : ja) {
+        const std::string where = "alarm[" + std::to_string(idx) + "]";
         if (!jr.is_object()) {
-            error = where + ": linkage 规则必须是对象";
+            error = where + ": 报警规则必须是对象";
             return false;
         }
-        LinkageConfig rule;
+        AlarmRuleConfig rule;
         rule.name = jr.value("name", std::string());
         rule.label = jr.value("label", std::string());
         rule.enable = jr.value("enable", true);
-        rule.channel = jr.value("channel", std::string());
-        rule.reg = jr.value("reg", std::string());
+        rule.tag = jr.value("tag", std::string());
+        if (jr.contains("code")) {
+            if (!jr["code"].is_number_integer()) {
+                error = where + ": code 必须是整数";
+                return false;
+            }
+            rule.code = jr["code"].get<int>();
+        }
+        if (jr.contains("delay")) {
+            if (!jr["delay"].is_number_integer()) {
+                error = where + ": delay 必须是整数（秒）";
+                return false;
+            }
+            rule.delay = jr["delay"].get<int>();
+        }
 
-        const std::string level = jr.value("level", std::string());
-        if (level == "high")      rule.high = true;
-        else if (level == "low")  rule.high = false;
-        else {
-            error = where + ": level 必须是 'high' 或 'low'";
+        if (!jr.contains("condition") || !jr["condition"].is_object()) {
+            error = where + ": 缺少必填字段 'condition' 对象";
+            return false;
+        }
+        const auto& jc = jr["condition"];
+        const std::string ctype = jc.value("type", std::string());
+        if (ctype == "limit") {
+            rule.condition.type = AlarmCondition::Type::Limit;
+            const bool has_max = jc.contains("max");
+            const bool has_min = jc.contains("min");
+            if (has_max == has_min) {
+                error = where + ": limit 条件须且只能配置 max 或 min 之一";
+                return false;
+            }
+            if (has_max && !jc["max"].is_number()) {
+                error = where + ": condition.max 必须是数字";
+                return false;
+            }
+            if (has_min && !jc["min"].is_number()) {
+                error = where + ": condition.min 必须是数字";
+                return false;
+            }
+            rule.condition.has_max = has_max;
+            rule.condition.has_min = has_min;
+            rule.condition.max_value = has_max ? jc["max"].get<double>() : 0.0;
+            rule.condition.min_value = has_min ? jc["min"].get<double>() : 0.0;
+        } else if (ctype == "status") {
+            rule.condition.type = AlarmCondition::Type::Status;
+            const int value = jc.value("value", -1);
+            if (value != 0 && value != 1) {
+                error = where + ": status 条件的 value 须为 0 或 1";
+                return false;
+            }
+            rule.condition.value = value;
+        } else {
+            error = where + ": 未知 condition.type '" + ctype + "'（limit/status）";
             return false;
         }
 
-        if (!jr.contains("do_no") || !jr["do_no"].is_number_integer()) {
-            error = where + ": 缺少必填字段 'do_no'";
-            return false;
+        if (jr.contains("linkage")) {
+            const auto& jl = jr["linkage"];
+            if (!jl.is_object()) {
+                error = where + ": 'linkage' 必须是对象";
+                return false;
+            }
+            if (!jl.contains("do_no") || !jl["do_no"].is_number_integer()) {
+                error = where + ": linkage 缺少必填字段 'do_no'";
+                return false;
+            }
+            rule.has_linkage = true;
+            rule.linkage.do_no = jl["do_no"].get<int>();
+            rule.linkage.target = true;
+            if (jl.contains("target")) {
+                const auto& v = jl["target"];
+                if (v.is_boolean()) {
+                    rule.linkage.target = v.get<bool>();
+                } else if (v.is_number_integer() &&
+                           (v.get<int>() == 0 || v.get<int>() == 1)) {
+                    rule.linkage.target = v.get<int>() != 0;
+                } else {
+                    error = where + ": linkage.target 须为布尔值或 0/1";
+                    return false;
+                }
+            }
+            rule.linkage.restore = true;
+            if (jl.contains("restore")) {
+                const auto& v = jl["restore"];
+                if (v.is_boolean()) {
+                    rule.linkage.restore = v.get<bool>();
+                } else if (v.is_number_integer() &&
+                           (v.get<int>() == 0 || v.get<int>() == 1)) {
+                    rule.linkage.restore = v.get<int>() != 0;
+                } else {
+                    error = where + ": linkage.restore 须为布尔值或 0/1";
+                    return false;
+                }
+            }
         }
-        rule.do_no = jr["do_no"].get<int>();
-        rule.target = jr.value("target", true);
-        rule.restore = jr.value("restore", true);
 
         out.push_back(rule);
         ++idx;
@@ -429,12 +472,8 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
     byte_order_presets_.clear();
     control_ = ControlConfig();
     has_control_ = false;
-    linkages_.clear();
+    alarm_rules_.clear();
     formulas_.clear();
-    console_ = ConsoleConfig();
-    has_console_ = false;
-    api_ = ApiConfig();
-    has_api_ = false;
 
     json root;
     if (!read_json_file(filepath, root, error)) return false;
@@ -487,22 +526,12 @@ bool ModbusConfig::load_config(const std::string& filepath, std::string& error) 
             has_control_ = true;
         }
 
-        if (root.contains("linkage")) {
-            if (!parse_linkage(root["linkage"], linkages_, error)) return false;
+        if (root.contains("alarm")) {
+            if (!parse_alarm_rules(root["alarm"], alarm_rules_, error)) return false;
         }
 
         if (root.contains("formulas")) {
             if (!parse_formulas(root["formulas"], formulas_, error)) return false;
-        }
-
-        if (root.contains("console")) {
-            if (!parse_console(root["console"], console_, error)) return false;
-            has_console_ = true;
-        }
-
-        if (root.contains("api")) {
-            if (!parse_api(root["api"], api_, error)) return false;
-            has_api_ = true;
         }
     } catch (const std::exception& e) {
         error = std::string("配置字段类型错误: ") + e.what();
@@ -618,44 +647,6 @@ bool ModbusConfig::validate(std::string& error) const {
                             return false;
                         }
                     }
-                    if (reg.has_limit && reg.limit.min_limit > reg.limit.max_limit) {
-                        error = rwhere + ": limit 上下限颠倒";
-                        return false;
-                    }
-                    if (reg.alarm.enable) {
-                        if (reg.type != RegValueType::Int16 &&
-                            reg.type != RegValueType::Uint16) {
-                            error = rwhere + ": alarm 仅支持 int16/uint16";
-                            return false;
-                        }
-                        if (reg.alarm.bit < 0 || reg.alarm.bit >= 16) {
-                            error = rwhere + ": alarm.bit 越界（0~15）";
-                            return false;
-                        }
-                        if (reg.alarm.edge != "high" && reg.alarm.edge != "low" &&
-                            reg.alarm.edge != "both") {
-                            error = rwhere + ": alarm.edge 须为 high/low/both";
-                            return false;
-                        }
-                        if (!reg.bits.empty()) {
-                            bool found = false;
-                            for (const auto& b : reg.bits) {
-                                if (b.bit == reg.alarm.bit) {
-                                    found = true;
-                                    break;
-                                }
-                            }
-                            if (!found) {
-                                error = rwhere +
-                                        ": alarm.bit 不在 bits 列表中（位报警须指向 bits 中的一位）";
-                                return false;
-                            }
-                        }
-                        if (reg.has_limit) {
-                            error = rwhere + ": alarm 与 limit 不能同时配置";
-                            return false;
-                        }
-                    }
                 }
             }
         }
@@ -731,63 +722,62 @@ bool ModbusConfig::validate(std::string& error) const {
         }
     }
 
-    if (has_console_) {
-        if (console_.port < 1 || console_.port > 65535) {
-            error = "console: port 超出 1~65535 范围";
+    std::set<std::string> alarm_rule_names;
+    std::set<int> alarm_codes;
+    std::set<int> alarm_do_nos;
+    for (const auto& rule : alarm_rules_) {
+        if (rule.name.empty()) {
+            error = "alarm: 规则 name 不能为空";
             return false;
         }
-    }
-
-    if (has_api_) {
-        if (api_.port < 1 || api_.port > 65535) {
-            error = "api: port 超出 1~65535 范围";
+        if (!alarm_rule_names.insert(rule.name).second) {
+            error = "alarm: 规则 name 重复: " + rule.name;
             return false;
         }
-        if (api_.stream_interval_ms < 200) {
-            error = "api: stream_interval_ms 不能小于 200";
-            return false;
-        }
-        if (api_.max_clients < 1 || api_.max_clients > 64) {
-            error = "api: max_clients 超出 1~64 范围";
-            return false;
-        }
-    }
-
-    std::set<int> linkage_do_nos;
-    for (const auto& rule : linkages_) {
         if (!rule.enable) continue;
-        const std::string rwhere = "linkage 规则 '" + display_name(rule) + "'";
-        if (!has_control_) {
-            error = rwhere + ": 配置了联动但没有 control 段";
+        const std::string rwhere = "alarm 规则 '" + display_name(rule) + "'";
+        if (rule.code < 1 || rule.code > 999999) {
+            error = rwhere + ": 启用规则必须配置 code（1..999999）";
             return false;
         }
-        if (rule.channel.empty()) {
-            error = rwhere + ": 缺少 'channel'";
+        if (rule.delay < 0 || rule.delay > 600) {
+            error = rwhere + ": delay 超出 0~600 秒范围";
             return false;
         }
-        if (rule.reg.empty()) {
-            error = rwhere + ": 缺少 'reg'";
+        if (!alarm_codes.insert(rule.code).second) {
+            error = rwhere + ": code 重复: " + std::to_string(rule.code);
             return false;
         }
-        if (rule.do_no < 0 || rule.do_no > 7) {
-            error = rwhere + ": do_no 超出 0~7 范围";
+        if (rule.tag.empty()) {
+            error = rwhere + ": 缺少 'tag'";
             return false;
         }
-        bool do_defined = false;
-        for (const auto& d : control_.do_channels) {
-            if (d.do_no == rule.do_no) {
-                do_defined = true;
-                break;
+        if (rule.has_linkage) {
+            if (!has_control_) {
+                error = rwhere + ": 配置了联动但没有 control 段";
+                return false;
             }
-        }
-        if (!do_defined) {
-            error = rwhere + ": do_no " + std::to_string(rule.do_no) +
-                    " 未在 control.do_channels 中定义";
-            return false;
-        }
-        if (!linkage_do_nos.insert(rule.do_no).second) {
-            std::cerr << "警告: " << rwhere << ": DO" << rule.do_no
-                      << " 被多条联动规则使用，动作会相互覆盖\n";
+            if (rule.linkage.do_no < 0 || rule.linkage.do_no > 7) {
+                error = rwhere + ": linkage.do_no 超出 0~7 范围";
+                return false;
+            }
+            bool do_defined = false;
+            for (const auto& d : control_.do_channels) {
+                if (d.do_no == rule.linkage.do_no) {
+                    do_defined = true;
+                    break;
+                }
+            }
+            if (!do_defined) {
+                error = rwhere + ": linkage.do_no " +
+                        std::to_string(rule.linkage.do_no) +
+                        " 未在 control.do_channels 中定义";
+                return false;
+            }
+            if (!alarm_do_nos.insert(rule.linkage.do_no).second) {
+                std::cerr << "警告: " << rwhere << ": DO" << rule.linkage.do_no
+                          << " 被多条报警规则联动使用，动作会相互覆盖\n";
+            }
         }
     }
 
@@ -884,14 +874,8 @@ void ModbusConfig::print_config() const {
         std::cout << "  DO: " << control_.do_channels.size()
                   << "  DI: " << control_.di_channels.size() << std::endl;
     }
-    if (has_console_) {
-        std::cout << "Console 0.0.0.0:" << console_.port
-                  << "（单客户端，无密码）" << std::endl;
-    }
-    if (has_api_) {
-        std::cout << "Api 0.0.0.0:" << api_.port
-                  << "（SSE/HTTP" << (api_.token.empty() ? "，无认证" : "，token 认证")
-                  << "）" << std::endl;
+    if (!alarm_rules_.empty()) {
+        std::cout << "Alarm 规则: " << alarm_rules_.size() << " 条" << std::endl;
     }
 }
 

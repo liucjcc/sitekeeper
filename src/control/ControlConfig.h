@@ -11,6 +11,7 @@ struct DOChannelConfig {
     uint8_t     do_no = 0;
     std::string name;                       // 英文标识
     std::string label;                      // 中文显示名（可空）
+    std::string power_on = "off";           // 上电恢复：off(断开) / on(闭合) / last(断电前状态)
     int         confirm_di = -1;            // 对应反馈 DI；-1 = 无反馈
     int         confirm_value = 1;          // 合闸（target=1）时的期望反馈值；开闸取其反
     int         confirm_timeout_ms = 5000;  // 反馈超时窗口

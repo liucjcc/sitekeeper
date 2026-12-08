@@ -1,0 +1,70 @@
+<Window x:Class="ConfigTool.ConsoleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Console"
+        Height="680" Width="980"
+        MinHeight="420" MinWidth="880"
+        FontFamily="Microsoft YaHei UI" FontSize="13"
+        Background="#1E1E1E"
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True">
+    <Grid Margin="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- 连接 -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="网关地址" Style="{StaticResource FieldLabel}"/>
+                    <ComboBox x:Name="HostCombo" Width="180" IsEditable="True" Text="192.168.1.157"/>
+                    <TextBlock Text="端口" Style="{StaticResource FieldLabel}" Margin="12,0,6,0"/>
+                    <TextBox x:Name="PortBox" Width="60" Style="{StaticResource FieldBox}" Text="9000"/>
+                    <Button x:Name="ConnectBtn" Content="连接" Width="76" Margin="16,0,0,0"
+                            Style="{StaticResource PrimaryButton}" Click="Connect_Click"/>
+                    <Button x:Name="DisconnectBtn" Content="断开" Width="76" Margin="8,0,0,0"
+                            Style="{StaticResource SecondaryButton}" Click="Disconnect_Click"/>
+                    <Border Width="1" Background="{StaticResource BorderSoftBrush}" Margin="14,4"/>
+                    <Button x:Name="AutoTestBtn" Content="开始自动测试" Width="120"
+                            Style="{StaticResource SecondaryButton}" Click="AutoTest_Click"/>
+                </StackPanel>
+                <Border x:Name="StatusCapsule" Grid.Column="1" CornerRadius="3" Padding="10,5"
+                        Background="{StaticResource StatusOfflineBgBrush}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="8" Height="8"
+                                 Fill="{StaticResource StatusOfflineBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="StatusText" Text="未连接" Margin="6,0,0,0" FontSize="12"
+                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 日志 -->
+        <Grid x:Name="LogHost" Grid.Row="1" Margin="0,12,0,0"/>
+
+        <!-- 命令输入：预设可选、文本可编辑 -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <ComboBox x:Name="CommandCombo" Height="34" IsEditable="True"
+                          VerticalContentAlignment="Center" KeyDown="CommandCombo_KeyDown"/>
+                <TextBlock x:Name="CommandHint" Text="选择预设命令或直接输入，回车发送"
+                           IsHitTestVisible="False" Foreground="#6F6F6F" FontSize="12"
+                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+            </Grid>
+            <Button Grid.Column="1" x:Name="SendBtn" Content="发送" Width="84" Height="34"
+                    Margin="8,0,0,0" Style="{StaticResource PrimaryButton}" Click="Send_Click"/>
+        </Grid>
+    </Grid>
+</Window>

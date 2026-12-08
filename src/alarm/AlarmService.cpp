@@ -9,8 +9,8 @@ namespace {
 const int kScanIntervalMs = 500;    // 告警扫描周期
 
 bool has_enabled_linkage(const ModbusConfig& config) {
-    for (const auto& rule : config.linkages()) {
-        if (rule.enable) return true;
+    for (const auto& rule : config.alarm_rules()) {
+        if (rule.enable && rule.has_linkage) return true;
     }
     return false;
 }
@@ -30,7 +30,11 @@ bool AlarmService::start(const ModbusConfig& config, const CompiledTags& tags,
         return false;
     }
 
-    evaluator_.reset(new AlarmEvaluator(tags.table));
+    evaluator_.reset(new AlarmEvaluator());
+    if (!evaluator_->start(config, tags, error)) {
+        evaluator_.reset();
+        return false;
+    }
     values_ = std::move(values);
     event_cb_ = std::move(on_event);
 
@@ -38,7 +42,7 @@ bool AlarmService::start(const ModbusConfig& config, const CompiledTags& tags,
         if (!executor || !read_do) {
             std::cout << "联动未启动：控制回路不可用\n";
         }
-        else if (!linkage_.start(config, tags, std::move(executor),
+        else if (!linkage_.start(config, std::move(executor),
                                  std::move(read_do), error)) {
             evaluator_.reset();
             return false;

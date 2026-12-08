@@ -11,6 +11,7 @@ namespace ConfigTool.Services
     {
         private HttpClient? _http;
         private CancellationTokenSource? _cts;
+        private string _token = "";
         private volatile bool _connected;
 
         public event Action<bool>? ConnectedChanged;
@@ -21,8 +22,11 @@ namespace ConfigTool.Services
         public bool IsConnected => _connected;
         public ApiServerInfo ServerInfo { get; private set; } = new();
 
+        /// <summary>最近一次 /api/v1/control 结果（control 页与 console 预设共用）。</summary>
+        public ControlInfo? LastControl { get; private set; }
+
         /// <returns>null 表示成功，否则为失败原因。</returns>
-        public async Task<string?> ConnectAsync(string host, int port)
+        public async Task<string?> ConnectAsync(string host, int port, string token)
         {
             if (_connected) return null;
             var http = new HttpClient
@@ -30,12 +34,13 @@ namespace ConfigTool.Services
                 BaseAddress = new Uri($"http://{host}:{port}"),
                 Timeout = Timeout.InfiniteTimeSpan,   // SSE 长连接不能有整体超时
             };
+            _token = token;
 
             ApiServerInfo info;
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/hello");
+                using var request = CreateRequest(HttpMethod.Get, "/api/v1/hello");
                 using var response = await http.SendAsync(request, cts.Token);
                 string body = await response.Content.ReadAsStringAsync(cts.Token);
                 if (!response.IsSuccessStatusCode)
@@ -79,6 +84,17 @@ namespace ConfigTool.Services
             ConnectedChanged?.Invoke(false);
         }
 
+        /// <summary>构造带令牌头的请求（令牌为空时不加）。</summary>
+        private HttpRequestMessage CreateRequest(HttpMethod method, string path)
+        {
+            var request = new HttpRequestMessage(method, path);
+            if (_token.Length > 0)
+            {
+                request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + _token);
+            }
+            return request;
+        }
+
         /// <summary>发送 ctl 指令（cmd_id 每次新生成）。</summary>
         /// <returns>形如 "200 {json}" 的应答；未连接或异常返回 null。</returns>
         public async Task<string?> SendCtlAsync(int doNo, int value)
@@ -99,10 +115,8 @@ namespace ConfigTool.Services
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/ctl")
-                {
-                    Content = new StringContent(json, Encoding.UTF8, "application/json"),
-                };
+                using var request = CreateRequest(HttpMethod.Post, "/api/v1/ctl");
+                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
                 using var response = await _http.SendAsync(request, cts.Token);
                 string body = await response.Content.ReadAsStringAsync(cts.Token);
                 return $"{(int)response.StatusCode} {body}";
@@ -127,7 +141,7 @@ namespace ConfigTool.Services
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/control");
+                using var request = CreateRequest(HttpMethod.Get, "/api/v1/control");
                 using var response = await _http.SendAsync(request, cts.Token);
                 string body = await response.Content.ReadAsStringAsync(cts.Token);
                 if (!response.IsSuccessStatusCode)
@@ -135,7 +149,9 @@ namespace ConfigTool.Services
                     Notice?.Invoke($"读取控制通道失败：{(int)response.StatusCode} {body}");
                     return null;
                 }
-                return ParseControl(body);
+                ControlInfo info = ParseControl(body);
+                LastControl = info;
+                return info;
             }
             catch (Exception ex)
             {
@@ -144,11 +160,81 @@ namespace ConfigTool.Services
             }
         }
 
+        /// <summary>下载网关配置文件原文。</summary>
+        /// <returns>成功返回字节内容；失败返回 null（原因经 Notice 输出）。</returns>
+        public async Task<byte[]?> DownloadConfigAsync()
+        {
+            if (!_connected || _http == null)
+            {
+                Notice?.Invoke("未连接，无法下载");
+                return null;
+            }
+            Notice?.Invoke(">> GET /api/v1/config");
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var request = CreateRequest(HttpMethod.Get, "/api/v1/config");
+                using var response = await _http.SendAsync(request, cts.Token);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string error = await response.Content.ReadAsStringAsync(cts.Token);
+                    Notice?.Invoke($"下载失败：{(int)response.StatusCode} {error}");
+                    return null;
+                }
+                byte[] bytes = await response.Content.ReadAsByteArrayAsync(cts.Token);
+                Notice?.Invoke($"<< config {bytes.Length} 字节");
+                return bytes;
+            }
+            catch (OperationCanceledException)
+            {
+                Notice?.Invoke("下载超时（10 秒）");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Notice?.Invoke("下载失败：" + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>上传配置文件（网关校验通过后保存，重启生效）。</summary>
+        /// <returns>形如 "200 {json}" 的应答；未连接或异常返回 null。</returns>
+        public async Task<string?> UploadConfigAsync(string json)
+        {
+            if (!_connected || _http == null)
+            {
+                Notice?.Invoke("未连接，无法上传");
+                return null;
+            }
+            byte[] payload = new UTF8Encoding(false).GetBytes(json);
+            Notice?.Invoke($">> PUT /api/v1/config  [{payload.Length}字节]");
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var request = CreateRequest(HttpMethod.Put, "/api/v1/config");
+                request.Content = new ByteArrayContent(payload);
+                request.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json");
+                using var response = await _http.SendAsync(request, cts.Token);
+                string body = await response.Content.ReadAsStringAsync(cts.Token);
+                return $"{(int)response.StatusCode} {body}";
+            }
+            catch (OperationCanceledException)
+            {
+                Notice?.Invoke("上传超时（15 秒）");
+                return null;
+            }
+            catch (Exception ex)
+            {
+                Notice?.Invoke("上传失败：" + ex.Message);
+                return null;
+            }
+        }
+
         private async Task StreamLoopAsync(CancellationToken token)
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/stream");
+                using var request = CreateRequest(HttpMethod.Get, "/api/v1/stream");
                 using var response = await _http!.SendAsync(
                     request, HttpCompletionOption.ResponseHeadersRead, token);
                 if (!response.IsSuccessStatusCode)

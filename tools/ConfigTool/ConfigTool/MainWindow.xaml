@@ -44,6 +44,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- 标题 -->
@@ -56,11 +57,11 @@
                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="SiteKeeper 调试工具" FontSize="17" FontWeight="SemiBold"
                                Foreground="{StaticResource TextPrimaryBrush}"/>
-                    <TextBlock Text="智慧站房动环网关 · 调试 / 配置 / 自动稳定性测试" FontSize="11"
+                    <TextBlock Text="智慧站房动环网关 · API 调试 / 配置 / Console" FontSize="11"
                                Foreground="{StaticResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </StackPanel>
-            <TextBlock Text="v1.0" HorizontalAlignment="Right" VerticalAlignment="Center"
+            <TextBlock Text="v1.1" HorizontalAlignment="Right" VerticalAlignment="Center"
                        Foreground="#6F6F6F" FontSize="11"/>
         </Grid>
 
@@ -73,16 +74,16 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="网关地址" Style="{StaticResource FieldLabel}"/>
-                    <ComboBox x:Name="HostCombo" Width="220" IsEditable="True" Text="192.168.1.157"/>
+                    <ComboBox x:Name="HostCombo" Width="190" IsEditable="True" Text="192.168.1.157"/>
+                    <TextBlock Text="令牌" Style="{StaticResource FieldLabel}" Margin="12,0,6,0"/>
+                    <TextBox x:Name="TokenBox" Width="130" Style="{StaticResource FieldBox}"/>
                     <Button x:Name="ConnectBtn" Content="连接" Width="76" Margin="16,0,0,0"
                             Style="{StaticResource PrimaryButton}" Click="Connect_Click"/>
                     <Button x:Name="DisconnectBtn" Content="断开" Width="76" Margin="8,0,0,0"
                             Style="{StaticResource SecondaryButton}" Click="Disconnect_Click"/>
                     <Border Width="1" Background="{StaticResource BorderSoftBrush}" Margin="14,4"/>
-                    <Button x:Name="AutoTestBtn" Content="开始自动测试" Width="120"
-                            Style="{StaticResource PrimaryButton}" Click="AutoTest_Click"/>
-                    <Button x:Name="OpenLogBtn" Content="打开日志" Width="96" Margin="8,0,0,0"
-                            Style="{StaticResource SecondaryButton}" Click="OpenLog_Click"/>
+                    <Button x:Name="ConsoleBtn" Content="Console" Width="96"
+                            Style="{StaticResource SecondaryButton}" Click="Console_Click"/>
                 </StackPanel>
                 <Border x:Name="StatusCapsule" Grid.Column="1" CornerRadius="3" Padding="10,5"
                         Background="{StaticResource StatusOfflineBgBrush}" VerticalAlignment="Center">
@@ -110,12 +111,16 @@
                          SelectionChanged="NavList_SelectionChanged">
                     <ListBoxItem Content="实时数据"/>
                     <ListBoxItem Content="设备控制"/>
-                    <ListBoxItem Content="配置维护"/>
-                    <ListBoxItem Content="API 接口"/>
+                    <ListBoxItem Content="配置文件"/>
                 </ListBox>
             </Border>
 
             <ContentControl x:Name="MainContent" Grid.Column="1" Margin="12,0,0,0"/>
         </Grid>
+
+        <!-- 底部状态 -->
+        <TextBlock x:Name="MessageText" Grid.Row="3" Margin="2,8,2,0" FontSize="12"
+                   Foreground="{StaticResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                   Text="就绪：输入网关地址后点「连接」（API 9100 / Console 9000 自动连接）。"/>
     </Grid>
 </Window>

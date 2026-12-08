@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <thread>
 
@@ -49,7 +50,13 @@ bool ControlLoop::start(const ControlConfig& config, std::string& error) {
     for (auto& v : di_cache_) v = ControlIoValue();
     for (auto& v : do_cache_) v = ControlIoValue();
     running_ = true;
+    apply_power_on();
     return true;
+}
+
+void ControlLoop::set_state_path(const std::string& path) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    state_path_ = path;
 }
 
 void ControlLoop::stop() {
@@ -111,6 +118,7 @@ ControlResult ControlLoop::execute(const ControlRequest& request) {
     do_val.value = request.target;
     do_val.quality = Quality::Good;
     do_val.ts_ms = now_ms();
+    save_state();
 
     if (channel->confirm_di < 0) {
         result.ok = true;
@@ -222,6 +230,54 @@ const DOChannelConfig* ControlLoop::find_do(uint8_t do_no) const {
         if (ch.do_no == do_no) return &ch;
     }
     return nullptr;
+}
+
+void ControlLoop::apply_power_on() {
+    std::array<bool, kIoCount> saved{};
+    const bool have_saved = load_state(saved);
+    bool dirty = false;
+    for (const auto& ch : config_.do_channels) {
+        if (ch.do_no >= kIoCount) continue;
+        bool target = false;
+        if (ch.power_on == "on") {
+            target = true;
+        } else if (ch.power_on == "last") {
+            target = have_saved && saved[ch.do_no];
+        }
+        if (!write_do(ch.do_no, target)) continue;
+        ControlIoValue& value = do_cache_[ch.do_no];
+        value.value = target;
+        value.quality = Quality::Good;
+        value.ts_ms = now_ms();
+        dirty = true;
+    }
+    if (dirty) save_state();
+}
+
+void ControlLoop::save_state() const {
+    if (state_path_.empty()) return;
+    std::ofstream out(state_path_.c_str(), std::ios::trunc);
+    if (!out) return;
+    for (int i = 0; i < kIoCount; ++i) {
+        out << i << '=' << (do_cache_[i].value ? 1 : 0) << '\n';
+    }
+}
+
+bool ControlLoop::load_state(std::array<bool, kIoCount>& values) const {
+    if (state_path_.empty()) return false;
+    std::ifstream in(state_path_.c_str());
+    if (!in) return false;
+    bool any = false;
+    std::string line;
+    while (std::getline(in, line)) {
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const int no = std::atoi(line.substr(0, eq).c_str());
+        if (no < 0 || no >= kIoCount) continue;
+        values[no] = std::atoi(line.c_str() + eq + 1) != 0;
+        any = true;
+    }
+    return any;
 }
 
 bool ControlLoop::read_di_block(uint8_t* bits) {

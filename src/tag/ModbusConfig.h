@@ -12,19 +12,19 @@
 //   channel  name("")  label("")  仅显示用
 //   block    description("")  仅显示用
 //   register length(按 type 推导)  byte_order(none；32 位类型先查 preset)
-//            decimals(float 缺省 5，其他类型 0)  unit("")  limit(无)  bits(无)  transform(none)
-//            alarm(无)：单位状态报警 {"bit":0~15, "edge":"high|low|both"}，
-//            仅 int16/uint16，与 limit 互斥；high=变1报警，low=变0报警，
-//            both=变1 报 high / 变0 报 low
+//            decimals(float 缺省 5，其他类型 0)  unit("")  bits(无)  transform(none)
+//   alarm    根级报警规则数组（见 AlarmRuleConfig）：name / tag(点位全名) / condition 必填，
+//            label("") enable(true) delay(5) code(启用规则必填，1..999999 全局唯一)。condition 二选一：
+//            {"type":"limit","max":X}（value>X 报高）、{"type":"limit","min":X}（value<X 报低），
+//            同一条只能写 max 或 min 之一；{"type":"status","value":0|1}（位点位=1 报高 / =0 报低）。
+//            delay 为延时确认秒数（0~600，0=立即）：条件持续满足满 delay 才报警，恢复立即。
+//            可选 linkage {do_no, target(true), restore(true)}：报警期间纠偏 DO，恢复按 restore 复位
 //   control  model(""：默认 8 路；ZQWL-IO-CN1R4 = 4 路)
 //            di_poll_interval_ms(1000)  confirm_poll_interval_ms(150)
-//   DO 通道  confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
-//   linkage  无（规则 enable(true) target(true) restore(true)）
+//   DO 通道  power_on("off"：上电恢复 off/on/last)
+//            confirm_di(-1 无反馈)  confirm_value(1)  confirm_timeout_ms(5000)
 //   formulas 边缘计算公式：name / expression / inputs 必填，
 //            label / unit / decimals(2) 可选；inputs 把变量名映射到点位名
-//   console  port(9000)（根节存在即启用）
-//   api      port(9100)  token("")  stream_interval_ms(1000，最小 200)  max_clients(2)
-//            （根节存在即启用；token 非空时需 Authorization: Bearer 或 ?token=）
 //
 // 必填字段：
 //   port    port_label / port_name / port_settings / channels
@@ -46,11 +46,6 @@ enum class RegValueType : uint8_t {
 enum class ByteOrder32 : uint8_t { None = 0, ABCD, BADC, CDAB, DCBA };
 enum class TransformType : uint8_t { None = 0, Formula, BCD };
 
-struct ValueRange {
-    double min_limit = 0.0;
-    double max_limit = 0.0;
-};
-
 // 状态寄存器内的位定义，一个寄存器可展开出多个点位
 struct BitConfig {
     int         bit = 0;
@@ -64,13 +59,6 @@ struct TransformConfig {
     int           bcd_digits = 0;
 };
 
-// 单位状态报警：监控寄存器原始值的某一位，按边沿产生事件
-struct BitAlarmConfig {
-    bool        enable = false;
-    int         bit = 0;            // 位号（0~15，仅 16 位整型寄存器）
-    std::string edge = "high";      // high=变1报警；low=变0报警；both=两个方向都报警
-};
-
 struct RegisterConfig {
     int             offset = 0;      // 相对 BlockConfig::start_addr
     int             length = 1;      // 占用寄存器数（解析时由 type 推导：16 位=1，32 位/float=2）
@@ -80,9 +68,6 @@ struct RegisterConfig {
     ByteOrder32     byte_order = ByteOrder32::None;
     int             decimals = 0;    // 小数位；未配置时 float 默认 5，其他类型 0
     std::string     unit;
-    bool            has_limit = false;
-    ValueRange      limit;
-    BitAlarmConfig  alarm;
     std::vector<BitConfig> bits;
     TransformConfig transform;
 };
@@ -102,19 +87,37 @@ struct ChannelConfig {
     std::vector<BlockConfig> blocks;
 };
 
-// 现场联动规则：某点位告警等级 → 控制 DO。
-// channel/reg 按 name 引用，加载时（LinkageController::start）解析成 tag id，
-// 名字写错或触发点无 limit 会直接报配置错误。
-struct LinkageConfig {
-    std::string name;                // 英文标识（显示用）
-    std::string label;               // 中文显示名（可空）
-    bool        enable = true;
-    std::string channel;             // 触发点所属通道 name
-    std::string reg;                 // 触发点寄存器 name
-    bool        high = true;         // true = 高告警触发，false = 低告警触发
-    int         do_no = -1;          // 动作 DO 通道号 0..7
-    bool        target = true;       // 触发时写入的 DO 值
-    bool        restore = true;      // 告警恢复后写反向值复位
+// 报警条件：阈值（max 或 min 二选一）或位状态（监控电平 0/1）
+struct AlarmCondition {
+    enum class Type : uint8_t { Limit = 0, Status };
+    Type   type = Type::Limit;
+    bool   has_max = false;         // limit：value > max 报高
+    bool   has_min = false;         // limit：value < min 报低
+    double max_value = 0.0;
+    double min_value = 0.0;
+    int    value = -1;              // status：报警电平 0 或 1
+};
+
+// 联动动作：报警期间纠偏 DO，恢复时按 restore 复位
+struct LinkageAction {
+    int  do_no = -1;                // 动作 DO 通道号 0..7
+    bool target = true;             // 触发时写入的 DO 值
+    bool restore = true;            // 恢复后写反向值复位
+};
+
+// 报警规则：根级 alarm 数组一条 = 监控点位 + 条件 + 可选联动。
+// tag 为点位全名（reg.name / reg.name.bit_name / 计算点公式名），
+// 启动时由 AlarmEvaluator 解析成点位 id，名字写错直接报配置错误。
+struct AlarmRuleConfig {
+    int            code = 0;        // 报警码（上位机识别用；启用规则必填且全局唯一）
+    std::string    name;            // 英文标识（显示/SSE 事件用，全局唯一）
+    std::string    label;           // 中文显示名（可空）
+    bool           enable = true;
+    int            delay = 5;       // 延时确认（秒，0~600）：条件持续满足满该时长才报警；0 = 立即
+    std::string    tag;             // 监控点位全名
+    AlarmCondition condition;
+    bool           has_linkage = false;
+    LinkageAction  linkage;
 };
 
 /**
@@ -132,7 +135,7 @@ inline const std::string& display_name(const BitConfig& bit) {
     return bit.label.empty() ? bit.name : bit.label;
 }
 
-inline const std::string& display_name(const LinkageConfig& rule) {
+inline const std::string& display_name(const AlarmRuleConfig& rule) {
     return rule.label.empty() ? rule.name : rule.label;
 }
 
@@ -150,21 +153,6 @@ struct FormulaConfig {
 inline const std::string& display_name(const FormulaConfig& formula) {
     return formula.label.empty() ? formula.name : formula.label;
 }
-
-
-// 内置控制台（TCP 行服务器）：根节存在即启用，v1 单客户端、无密码。
-struct ConsoleConfig {
-    int port = 9000;                 // 监听端口
-};
-
-// 内置 HTTP/SSE API 服务（第三方接入）：根节存在即启用。
-// 协议见 docs/设备控制指令设计.md，控制语义与 console ctl 一致。
-struct ApiConfig {
-    int         port = 9100;                // 监听端口
-    std::string token;                      // 访问令牌；空 = 免认证
-    int         stream_interval_ms = 1000;  // SSE 推送周期（最小 200）
-    int         max_clients = 2;            // SSE 最大并发客户端数（线程池上限 4，实际不超过 3）
-};
 
 // 一个串口（RS232/RS485/TCP-over-serial）
 struct PortConfig {
@@ -204,39 +192,14 @@ public:
     bool has_control() const { return has_control_; }
 
     /**
-     * @brief 联动规则列表。
+     * @brief 报警规则列表（根级 alarm）。
      */
-    const std::vector<LinkageConfig>& linkages() const { return linkages_; }
-
-    /**
-     * @brief 配置中是否存在联动规则。
-     */
-    bool has_linkage() const { return !linkages_.empty(); }
+    const std::vector<AlarmRuleConfig>& alarm_rules() const { return alarm_rules_; }
 
     /**
      * @brief 边缘计算公式列表。
      */
     const std::vector<FormulaConfig>& formulas() const { return formulas_; }
-
-    /**
-     * @brief console 节配置（未配置时返回默认空对象）。
-     */
-    const ConsoleConfig& console() const { return console_; }
-
-    /**
-     * @brief 配置中是否存在 console 节（存在即启用）。
-     */
-    bool has_console() const { return has_console_; }
-
-    /**
-     * @brief api 节配置（未配置时返回默认空对象）。
-     */
-    const ApiConfig& api() const { return api_; }
-
-    /**
-     * @brief 配置中是否存在 api 节（存在即启用）。
-     */
-    bool has_api() const { return has_api_; }
 
     /**
      * @brief 按 port_label 查找端口。
@@ -269,12 +232,8 @@ private:
     std::vector<PortConfig> ports_;
     ControlConfig control_;
     bool has_control_ = false;
-    std::vector<LinkageConfig> linkages_;
+    std::vector<AlarmRuleConfig> alarm_rules_;
     std::vector<FormulaConfig> formulas_;
-    ConsoleConfig console_;
-    bool has_console_ = false;
-    ApiConfig api_;
-    bool has_api_ = false;
 };
 
 /**

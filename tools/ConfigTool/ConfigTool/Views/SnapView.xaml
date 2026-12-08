@@ -5,38 +5,122 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
+        <!-- DO / DI 状态 -->
         <Border Grid.Row="0" Style="{StaticResource CardBorder}">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="刷新间隔" Style="{StaticResource FieldLabel}"/>
-                <ComboBox x:Name="IntervalCombo" Width="92" Height="32"
-                          VerticalContentAlignment="Center"
-                          SelectionChanged="IntervalCombo_SelectionChanged"/>
-                <Button x:Name="RefreshBtn" Content="立即刷新" Width="96" Margin="10,0,0,0"
-                        Style="{StaticResource SecondaryButton}" Click="Refresh_Click"/>
-                <TextBlock x:Name="SnapStatusText" Text="未连接" Margin="14,0,0,0"
-                           VerticalAlignment="Center" FontSize="12"
+            <StackPanel>
+                <TextBlock Text="DO（控制输出，最近一次采集值）" FontSize="12"
                            Foreground="{StaticResource TextSecondaryBrush}"/>
+                <ItemsControl x:Name="DoList" Margin="0,8,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#2D2D30" CornerRadius="2" Padding="10,6" Margin="3">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontSize="12" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding StateText}" FontSize="18" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" Foreground="#E8E8E8"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="DI（输入反馈）" FontSize="12" Margin="0,8,0,0"
+                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                <ItemsControl x:Name="DiList" Margin="0,8,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="#2D2D30" CornerRadius="2" Padding="10,4" Margin="3">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" FontSize="11" HorizontalAlignment="Center"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding StateText}" FontSize="16" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" Foreground="#E8E8E8"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="1" Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1"
-                CornerRadius="3" Margin="0,12,0,0">
-            <DataGrid x:Name="SnapGrid" AutoGenerateColumns="False" FontSize="12"
-                      BorderThickness="0">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="id" Binding="{Binding Id}" Width="50"/>
-                    <DataGridTextColumn Header="name" Binding="{Binding Name}" Width="180"/>
-                    <DataGridTextColumn Header="value" Binding="{Binding Value}" Width="110"/>
-                    <DataGridTextColumn Header="unit" Binding="{Binding Unit}" Width="60"/>
-                    <DataGridTextColumn Header="port" Binding="{Binding Port}" Width="90"/>
-                    <DataGridTextColumn Header="channel" Binding="{Binding Channel}" Width="110"/>
-                    <DataGridTextColumn Header="ts" Binding="{Binding Ts}" Width="110"/>
-                    <DataGridTextColumn Header="label" Binding="{Binding Label}" Width="*"/>
-                </DataGrid.Columns>
-            </DataGrid>
-        </Border>
+        <!-- 点位与报警 -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*"/>
+                <ColumnDefinition Width="2*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1" CornerRadius="3">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="10,8,10,6">
+                        <TextBlock Text="点位实时值" FontSize="12" Foreground="#9DA0A4"
+                                   FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="SnapStatusText" Text="未连接" HorizontalAlignment="Right"
+                                   FontSize="12" Foreground="#9DA0A4" VerticalAlignment="Center"/>
+                    </Grid>
+                    <DataGrid x:Name="SnapGrid" Grid.Row="1" AutoGenerateColumns="False" FontSize="12"
+                              BorderThickness="0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="id" Binding="{Binding Id}" Width="38"/>
+                            <DataGridTextColumn Header="label" Binding="{Binding Label}" Width="130"/>
+                            <DataGridTextColumn Header="name" Binding="{Binding Name}" Width="120"/>
+                            <DataGridTextColumn Header="value" Binding="{Binding Value}" Width="80"/>
+                            <DataGridTextColumn Header="unit" Binding="{Binding Unit}" Width="45"/>
+                            <DataGridTextColumn Header="quality" Binding="{Binding Quality}" Width="55"/>
+                            <DataGridTextColumn Header="ts" Binding="{Binding Ts}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1"
+                    CornerRadius="3" Margin="12,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="10,4,6,4">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="报警事件" FontSize="12" Foreground="#9DA0A4"
+                                       FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AlarmCountText" Text="0" FontSize="12" Foreground="#6F6F6F"
+                                       Margin="8,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Button x:Name="ClearAlarmBtn" Content="清空" HorizontalAlignment="Right"
+                                Style="{StaticResource LinkButton}" Click="ClearAlarm_Click"/>
+                    </Grid>
+                    <DataGrid x:Name="AlarmGrid" Grid.Row="1" AutoGenerateColumns="False" FontSize="12"
+                              BorderThickness="0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="time" Binding="{Binding Time}" Width="62"/>
+                            <DataGridTextColumn Header="级别" Binding="{Binding Level}" Width="44"/>
+                            <DataGridTextColumn Header="点位" Binding="{Binding Label}" Width="*"/>
+                            <DataGridTextColumn Header="value" Binding="{Binding Value}" Width="60"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>

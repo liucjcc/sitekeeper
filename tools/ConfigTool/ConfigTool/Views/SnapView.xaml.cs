@@ -1,103 +1,205 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using ConfigTool.Services;
 
 namespace ConfigTool.Views
 {
     public partial class SnapView : UserControl
     {
-        private readonly ConsoleSession _session;
-        private readonly DispatcherTimer _timer;
+        private const int MaxAlarmRows = 200;
 
-        public SnapView(ConsoleSession session)
+        private readonly ApiSession _api;
+        private readonly ObservableCollection<AlarmRow> _alarmRows = new();
+        private readonly List<IoCard> _doCards = new();
+        private readonly List<IoCard> _diCards = new();
+
+        public SnapView(ApiSession api)
         {
             InitializeComponent();
-            _session = session;
-            _timer = new DispatcherTimer();
-            _timer.Tick += (_, _) => _session.RequestSnap();
-            _session.SnapReceived += OnSnapReceived;
-            _session.ConnectedChanged += OnConnectedChanged;
-            IntervalCombo.Items.Add("关闭");
-            IntervalCombo.Items.Add("1 秒");
-            IntervalCombo.Items.Add("2 秒");
-            IntervalCombo.Items.Add("5 秒");
-            IntervalCombo.SelectedIndex = 2;
+            _api = api;
+            _api.SnapReceived += OnSnapReceived;
+            _api.AlarmReceived += OnAlarmReceived;
+            _api.ConnectedChanged += OnConnectedChanged;
+            AlarmGrid.ItemsSource = _alarmRows;
+            BuildGenericCards();
+            UpdateState(_api.IsConnected);
+            if (_api.IsConnected) _ = RefreshControlAsync();
         }
 
-        private void IntervalCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void BuildGenericCards()
         {
-            UpdateState();
-        }
-
-        private void Refresh_Click(object sender, System.Windows.RoutedEventArgs e)
-        {
-            _session.RequestSnap();
+            _doCards.Clear();
+            _diCards.Clear();
+            for (int i = 0; i < 8; ++i)
+            {
+                _doCards.Add(new IoCard(i, $"DO{i}", "-"));
+                _diCards.Add(new IoCard(i, $"DI{i}", "-"));
+            }
+            DoList.ItemsSource = _doCards;
+            DiList.ItemsSource = _diCards;
         }
 
         private void OnConnectedChanged(bool connected)
         {
-            _ = Dispatcher.InvokeAsync(UpdateState);
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                UpdateState(connected);
+                if (connected) await RefreshControlAsync();
+                else BuildGenericCards();
+            });
         }
 
-        private void UpdateState()
+        private async Task RefreshControlAsync()
         {
-            bool connected = _session.IsConnected;
-            RefreshBtn.IsEnabled = connected;
-            double seconds = IntervalCombo.SelectedIndex switch
+            ControlInfo? info = await _api.FetchControlAsync();
+            if (info == null || !_api.IsConnected) return;
+            _doCards.Clear();
+            _diCards.Clear();
+            foreach (ControlChannel ch in info.Do)
             {
-                1 => 1,
-                2 => 2,
-                3 => 5,
-                _ => 0,
-            };
-            _timer.Stop();
-            if (connected && seconds > 0)
-            {
-                _timer.Interval = TimeSpan.FromSeconds(seconds);
-                _timer.Start();
+                _doCards.Add(new IoCard(ch.No, $"DO{ch.No} {ch.Display}".TrimEnd(), "-"));
             }
-            SnapStatusText.Text = connected
-                ? $"已连接，{(seconds > 0 ? $"{seconds:0} 秒轮询" : "手动刷新")}"
-                : "未连接";
+            foreach (ControlChannel ch in info.Di)
+            {
+                _diCards.Add(new IoCard(ch.No, $"DI{ch.No} {ch.Display}".TrimEnd(), "-"));
+            }
+            if (_doCards.Count == 0)
+            {
+                for (int i = 0; i < 8; ++i) _doCards.Add(new IoCard(i, $"DO{i}", "-"));
+            }
+            if (_diCards.Count == 0)
+            {
+                for (int i = 0; i < 8; ++i) _diCards.Add(new IoCard(i, $"DI{i}", "-"));
+            }
+            DoList.ItemsSource = null;
+            DiList.ItemsSource = null;
+            DoList.ItemsSource = _doCards;
+            DiList.ItemsSource = _diCards;
         }
 
-        private void OnSnapReceived(IReadOnlyList<string> lines)
+        private void UpdateState(bool connected)
+        {
+            SnapStatusText.Text = connected ? "等待快照..." : "未连接";
+        }
+
+        private void OnSnapReceived(SnapFrame frame)
         {
             _ = Dispatcher.InvokeAsync(() =>
             {
-                var rows = new List<SnapRow>();
-                foreach (string line in lines)
+                var rows = new List<SnapRow>(frame.Points.Count + frame.Computed.Count);
+                foreach (SnapPoint p in frame.Points)
                 {
-                    if (line == "END") continue;
-                    string[] parts = line.Split(new[] { ' ' }, 8, StringSplitOptions.RemoveEmptyEntries);
-                    if (parts.Length < 8) continue;
-                    rows.Add(new SnapRow
-                    {
-                        Id = parts[0],
-                        Name = parts[1],
-                        Value = parts[2],
-                        Unit = parts[3],
-                        Port = parts[4],
-                        Channel = parts[5],
-                        Ts = parts[6],
-                        Label = parts[7],
-                    });
+                    rows.Add(new SnapRow(p.Id, p.Label, p.Name, p.Value, p.Unit, p.Quality, p.Ts));
+                }
+                foreach (SnapPoint p in frame.Computed)
+                {
+                    rows.Add(new SnapRow(p.Id, p.Label, p.Name, p.Value, p.Unit, p.Quality, p.Ts));
                 }
                 SnapGrid.ItemsSource = rows;
-                SnapStatusText.Text = $"共 {rows.Count} 点 · {DateTime.Now:HH:mm:ss}";
+                SnapStatusText.Text = $"seq {frame.Seq} · {rows.Count} 点 · {DateTime.Now:HH:mm:ss}";
+                UpdateMasks(frame);
             });
+        }
+
+        private void UpdateMasks(SnapFrame frame)
+        {
+            if (!frame.HasControl) return;
+            foreach (IoCard card in _doCards)
+            {
+                if (card.No < 8) card.StateText = frame.Do[card.No] ? "1" : "0";
+            }
+            foreach (IoCard card in _diCards)
+            {
+                if (card.No < 8) card.StateText = frame.Di[card.No] ? "1" : "0";
+            }
+        }
+
+        private void OnAlarmReceived(AlarmEvent ev)
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                _alarmRows.Insert(0, new AlarmRow
+                {
+                    Time = ev.Ts,
+                    Level = ev.Level switch
+                    {
+                        "high" => "高",
+                        "low" => "低",
+                        "restore" => "恢复",
+                        _ => ev.Level,
+                    },
+                    Label = ev.Label.Length > 0 ? ev.Label : ev.Name,
+                    Value = ev.Value,
+                });
+                while (_alarmRows.Count > MaxAlarmRows) _alarmRows.RemoveAt(_alarmRows.Count - 1);
+                AlarmCountText.Text = _alarmRows.Count.ToString();
+            });
+        }
+
+        private void ClearAlarm_Click(object sender, RoutedEventArgs e)
+        {
+            _alarmRows.Clear();
+            AlarmCountText.Text = "0";
         }
     }
 
     public sealed class SnapRow
     {
-        public string Id { get; set; } = "";
-        public string Name { get; set; } = "";
-        public string Value { get; set; } = "";
-        public string Unit { get; set; } = "";
-        public string Port { get; set; } = "";
-        public string Channel { get; set; } = "";
-        public string Ts { get; set; } = "";
+        public SnapRow(string id, string label, string name, string value, string unit,
+            string quality, string ts)
+        {
+            Id = id;
+            Label = label;
+            Name = name;
+            Value = value;
+            Unit = unit;
+            Quality = quality;
+            Ts = ts;
+        }
+
+        public string Id { get; }
+        public string Label { get; }
+        public string Name { get; }
+        public string Value { get; }
+        public string Unit { get; }
+        public string Quality { get; }
+        public string Ts { get; }
+    }
+
+    public sealed class AlarmRow
+    {
+        public string Time { get; set; } = "";
+        public string Level { get; set; } = "";
         public string Label { get; set; } = "";
+        public string Value { get; set; } = "";
+    }
+
+    public sealed class IoCard : INotifyPropertyChanged
+    {
+        private string _stateText;
+
+        public IoCard(int no, string title, string stateText)
+        {
+            No = no;
+            Title = title;
+            _stateText = stateText;
+        }
+
+        public int No { get; }
+        public string Title { get; }
+
+        public string StateText
+        {
+            get => _stateText;
+            set
+            {
+                _stateText = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StateText)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 }

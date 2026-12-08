@@ -70,24 +70,26 @@ AppManager::~AppManager() {
 	stop();
 }
 
-bool AppManager::start(const std::string& config_path, std::string& error) {
+bool AppManager::start(const std::string& config_path, const std::string& app_config_path,
+	std::string& error) {
 	error.clear();
 	if (!engines_.empty()) {
 		error = "AppManager 已在运行";
 		return false;
 	}
 
-	if (!config_.load_config(config_path, error)) return false;
-	if (!compile_tags(config_, compiled_, error)) return false;
+	if (!modbus_config_.load_config(config_path, error)) return false;
+	if (!app_config_.load_config(app_config_path, error)) return false;
+	if (!compile_tags(modbus_config_, compiled_, error)) return false;
 	config_path_ = config_path;
 
 	std::cout << "配置: " << config_path << "\n"
-		<< "端口: " << config_.ports().size()
+		<< "端口: " << modbus_config_.ports().size()
 		<< "  点位: " << compiled_.table.tags.size()
 		<< "  计算点: " << compiled_.computed.size() << "\n";
 	print_compiled_tags();
 
-	for (const auto& port : config_.ports()) {
+	for (const auto& port : modbus_config_.ports()) {
 		if (!port.enable) {
 			std::cout << "端口 " << port.port_label << " 已停用，跳过\n";
 			continue;
@@ -114,14 +116,21 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 		return false;
 	}
 
-	if (config_.has_control()) {
+	{
+		std::string state_dir;
+		const std::size_t slash = config_path.find_last_of("/\\");
+		if (slash != std::string::npos) state_dir = config_path.substr(0, slash + 1);
+		control_.set_state_path(state_dir + "do_state.json");
+	}
+
+	if (modbus_config_.has_control()) {
 		std::string ctl_err;
-		if (control_.start(config_.control(), ctl_err)) {
+		if (control_.start(modbus_config_.control(), ctl_err)) {
 			control_stop_ = false;
 			control_thread_ = std::thread(&AppManager::control_thread, this,
-				config_.control().di_poll_interval_ms);
-			std::cout << "控制回路已启动: " << config_.control().port_label
-				<< " (" << config_.control().port_name << ")\n";
+				modbus_config_.control().di_poll_interval_ms);
+			std::cout << "控制回路已启动: " << modbus_config_.control().port_label
+				<< " (" << modbus_config_.control().port_name << ")\n";
 		}
 		else {
 			std::cout << "控制回路启动失败: " << ctl_err << "\n";
@@ -138,7 +147,7 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 	}
 
 	std::string alarm_err;
-	const bool alarm_ok = alarm_.start(config_, compiled_,
+	const bool alarm_ok = alarm_.start(modbus_config_, compiled_,
 		[this] { return snap_.all(); },
 		[this](const AlarmState& state) {
 			std::ostringstream line;
@@ -146,10 +155,13 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 			if (state.level == AlarmLevel::High) line << "高 ";
 			else if (state.level == AlarmLevel::Low) line << "低 ";
 			else line << "恢复 ";
-			const TagDef* tag = compiled_.table.find(state.tag_id);
-			if (tag != nullptr) line << tag_display_name(*tag);
-			else line << "tag" << state.tag_id;
-			line << " = " << state.value << "\n";
+			const std::vector<AlarmRuleConfig>& rules = modbus_config_.alarm_rules();
+			if (state.rule_index < rules.size()) {
+				line << rules[state.rule_index].code << " "
+					<< display_name(rules[state.rule_index]) << " ";
+			}
+			line << point_label(compiled_, state.tag_id)
+				<< " = " << state.value << "\n";
 			std::cout << line.str();
 			api_.push_alarm(state);          // SSE event: alarm（api 未启动时进队列暂存）
 		},
@@ -159,24 +171,25 @@ bool AppManager::start(const std::string& config_path, std::string& error) {
 		return false;
 	}
 
-	if (config_.has_console()) {
+	if (app_config_.has_console()) {
 		std::string console_err;
-		if (!console_.start(config_.console().port, compiled_, config_, config_path_,
+		if (!console_.start(app_config_.console().port, compiled_, modbus_config_, config_path_,
 			[this] { return snap_.all(); }, executor, console_err)) {
 			std::cout << "console 启动失败: " << console_err << "\n";
 		}
 	}
 
-	if (config_.has_api()) {
+	if (app_config_.has_api()) {
 		std::string api_err;
 		const ControlLoop* api_control = control_.running() ? &control_ : nullptr;
-		if (!api_.start(config_.api(), compiled_, config_,
-			[this] { return snap_.all(); }, executor, api_control, api_err)) {
+		if (!api_.start(app_config_.api(), compiled_, modbus_config_,
+			[this] { return snap_.all(); }, executor, api_control, config_path_, api_err)) {
 			std::cout << "api 启动失败: " << api_err << "\n";
 		}
 	}
 	return true;
 }
+
 void AppManager::stop() {
 	api_.stop();
 	console_.stop();
@@ -222,7 +235,7 @@ void AppManager::print_compiled_tags() const {
 		;
 	for (const auto& entry : compiled_.by_channel) {
 		const int channel_id = entry.first;
-		const ChannelConfig* channel = config_.find_channel(channel_id);
+		const ChannelConfig* channel = modbus_config_.find_channel(channel_id);
 		std::cout << "  通道 ch=" << channel_id;
 		if (channel != nullptr) std::cout << " " << display_name(*channel);
 		std::cout << " (" << entry.second.size() << " 个点)\n";
@@ -251,10 +264,6 @@ void AppManager::print_compiled_tags() const {
 				else if (reg.transform.type == TransformType::BCD) {
 					std::cout << "(" << reg.transform.bcd_digits << ")";
 				}
-			}
-			if (reg.has_limit) {
-				std::cout << " limit=[" << reg.limit.min_limit << ","
-					<< reg.limit.max_limit << "]";
 			}
 			std::cout << "\n";
 		}
@@ -308,9 +317,9 @@ void AppManager::print_snapshot() {
 			<< " " << std::setw(14) << point.value
 			<< " " << std::setw(14) << point.raw
 			<< " " << std::left << std::setw(10) << quality_name(point.quality)
-			<< " " << std::setw(12) << port_text(config_, tag)
-			<< " " << std::right << std::setw(9) << slave_id_text(config_, tag)
-			<< " " << std::left << std::setw(16) << channel_text(config_, tag)
+			<< " " << std::setw(12) << port_text(modbus_config_, tag)
+			<< " " << std::right << std::setw(9) << slave_id_text(modbus_config_, tag)
+			<< " " << std::left << std::setw(16) << channel_text(modbus_config_, tag)
 			<< " " << std::right << std::setw(7) << tag.reg_addr
 			<< " " << std::left << std::setw(24) << tag_name(tag)
 			<< " " << tag_display_name(tag) << "\n";
@@ -338,7 +347,7 @@ void AppManager::print_snapshot() {
 
 void AppManager::print_control() {
 	if (!control_.running()) return;
-	std::cout << "=============control==============\n";
+	std::cout << "\n----------------------control-----------------------\n";
 	print_control_masks(control_);
 	std::cout << "  DI:";
 	for (int i = 0; i < ControlLoop::kIoCount; ++i) {

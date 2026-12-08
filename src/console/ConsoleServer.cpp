@@ -304,6 +304,8 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
         reply(client,
               "OK commands:\r\n"
               "  get snap            全部点位最新值\r\n"
+              "  get control         control 配置（型号/端口/DO/DI）\r\n"
+              "  get alarm           报警规则配置\r\n"
               "  get sys             系统资源（CPU/内存/磁盘/负载）\r\n"
               "  ctl do=<0..7> <0|1> 控制 DO（先回 accepted，DI 确认后回 done）\r\n"
               "  get config          下载配置文件（OK config <n> 后紧跟 n 字节原文）\r\n"
@@ -387,8 +389,71 @@ void ConsoleServer::handle_line(const std::string& line, std::intptr_t client) {
             reply(client, out.str());
             return;
         }
+        if (what == "control") {
+            if (!config_->has_control()) {
+                reply(client, "ERR 未配置 control\r\n");
+                return;
+            }
+            const ControlConfig& ctl = config_->control();
+            std::ostringstream out;
+            out << "OK control model=" << (ctl.model.empty() ? "default-8" : ctl.model)
+                << " port=" << ctl.port_label << "(" << ctl.port_name
+                << ", " << ctl.port_settings << ")"
+                << " slave=" << ctl.slave_id
+                << " do_start=" << ctl.do_start_addr
+                << " di_start=" << ctl.di_start_addr
+                << "\r\n";
+            for (const auto& ch : ctl.do_channels) {
+                out << "  do" << static_cast<int>(ch.do_no)
+                    << " " << ch.name
+                    << " " << (ch.label.empty() ? "-" : ch.label)
+                    << " power_on=" << ch.power_on
+                    << " confirm_di=" << ch.confirm_di
+                    << " confirm_value=" << ch.confirm_value
+                    << " timeout_ms=" << ch.confirm_timeout_ms
+                    << "\r\n";
+            }
+            for (const auto& ch : ctl.di_channels) {
+                out << "  di" << static_cast<int>(ch.di_no)
+                    << " " << ch.name
+                    << " " << (ch.label.empty() ? "-" : ch.label)
+                    << "\r\n";
+            }
+            out << "END\r\n";
+            reply(client, out.str());
+            return;
+        }
+        if (what == "alarm") {
+            const std::vector<AlarmRuleConfig>& rules = config_->alarm_rules();
+            std::ostringstream out;
+            out << "OK alarm count=" << rules.size() << "\r\n";
+            for (const auto& rule : rules) {
+                out << "  code=" << rule.code
+                    << " name=" << rule.name
+                    << " label=" << (rule.label.empty() ? "-" : rule.label)
+                    << " tag=" << rule.tag;
+                if (rule.condition.type == AlarmCondition::Type::Status) {
+                    out << " status=" << rule.condition.value;
+                } else if (rule.condition.has_max) {
+                    out << " max=" << rule.condition.max_value;
+                } else {
+                    out << " min=" << rule.condition.min_value;
+                }
+                if (rule.has_linkage) {
+                    out << " linkage=do" << rule.linkage.do_no
+                        << ":" << (rule.linkage.target ? 1 : 0)
+                        << " restore=" << (rule.linkage.restore ? 1 : 0);
+                }
+                out << " delay=" << rule.delay
+                    << " enable=" << (rule.enable ? 1 : 0)
+                    << "\r\n";
+            }
+            out << "END\r\n";
+            reply(client, out.str());
+            return;
+        }
         if (what != "snap") {
-            reply(client, "ERR usage: get snap | get sys | get config\r\n");
+            reply(client, "ERR usage: get snap | get control | get alarm | get sys | get config\r\n");
             return;
         }
         const std::vector<PointValue> values =

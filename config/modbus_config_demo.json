@@ -135,10 +135,6 @@
                   "type": "int16",
                   "decimals": 1,
                   "unit": "℃",
-                  "limit": {
-                    "min_limit": -20.0,
-                    "max_limit": 80.0
-                  },
                   "transform": {
                     "type": "formula",
                     "expression": "x*100000"
@@ -151,10 +147,6 @@
                   "type": "uint16",
                   "decimals": 1,
                   "unit": "%RH",
-                  "limit": {
-                    "min_limit": 0.0,
-                    "max_limit": 100.0
-                  },
                   "transform": {
                     "type": "formula",
                     "expression": "x*0.00001"
@@ -175,14 +167,31 @@
               "description": "数字量输入状态",
               "registers": [
                 {
-                  "offset": 0, "name": "di_status", "label": "DI状态",
+                  "offset": 0,
+                  "name": "di_status",
+                  "label": "DI状态",
                   "type": "uint16",
-                  "alarm": { "bit": 2, "edge": "high" },
                   "bits": [
-                    { "bit": 0, "name": "front_door", "label": "前门" },
-                    { "bit": 1, "name": "back_door", "label": "后门" },
-                    { "bit": 2, "name": "water_leak", "label": "水浸" },
-                    { "bit": 3, "name": "smoke", "label": "烟感" }
+                    {
+                      "bit": 0,
+                      "name": "front_door",
+                      "label": "前门"
+                    },
+                    {
+                      "bit": 1,
+                      "name": "back_door",
+                      "label": "后门"
+                    },
+                    {
+                      "bit": 2,
+                      "name": "water_leak",
+                      "label": "水浸"
+                    },
+                    {
+                      "bit": 3,
+                      "name": "smoke",
+                      "label": "烟感"
+                    }
                   ]
                 }
               ]
@@ -199,34 +208,117 @@
     "port_settings": "9600,8,N,1",
     "slave_id": 2,
     "do_channels": [
-      { "do_no": 0, "name": "ac1", "label": "空调1" },
-      { "do_no": 1, "name": "ac2", "label": "空调2" },
-      { "do_no": 2, "name": "fan", "label": "排气扇" },
-      { "do_no": 3, "name": "light", "label": "照明" }
+      {
+        "do_no": 0,
+        "name": "ac1",
+        "label": "空调1",
+        "power_on": "last"
+      },
+      {
+        "do_no": 1,
+        "name": "ac2",
+        "label": "空调2",
+        "power_on": "last",
+        "confirm_di": 1
+      },
+      {
+        "do_no": 2,
+        "name": "fan",
+        "label": "排气扇",
+        "power_on": "off"
+      },
+      {
+        "do_no": 3,
+        "name": "light",
+        "label": "照明",
+        "power_on": "last"
+      }
+    ],
+    "di_channels": [
+      {
+        "di_no": 0,
+        "name": "ac1_run",
+        "label": "空调1运行反馈"
+      },
+      {
+        "di_no": 1,
+        "name": "ac2_run",
+        "label": "空调2运行反馈"
+      },
+      {
+        "di_no": 2,
+        "name": "fan_run",
+        "label": "排气扇运行反馈"
+      },
+      {
+        "di_no": 3,
+        "name": "light_on",
+        "label": "照明状态反馈"
+      }
     ]
   },
-  "console": {},
-  "api": { "port": 9100, "max_clients": 2 },
-  "linkage": [
+  "alarm": [
     {
-      "name": "voltage_high_fan",
-      "label": "电压过高开新风机",
-      "enable": false,
-      "channel": "pdu1",
-      "reg": "voltage_a",
-      "level": "high",
-      "do_no": 2,
-      "restore": true
+      "code": 1001,
+      "name": "temp_high",
+      "label": "温度过高开排气扇",
+      "tag": "ambient_temp",
+      "condition": {
+        "type": "limit",
+        "max": 20
+      },
+      "delay": 10,
+      "linkage": {
+        "do_no": 1,
+        "target": 1,
+        "restore": true
+      }
     },
     {
-      "name": "voltage_low_ac2",
-      "label": "电压过低开空调2不复位",
-      "enable": false,
-      "channel": "pdu1",
-      "reg": "voltage_a",
-      "level": "low",
-      "do_no": 1,
-      "restore": false
+      "code": 1002,
+      "name": "temp_low",
+      "label": "温度过低",
+      "tag": "temperature",
+      "condition": {
+        "type": "limit",
+        "min": -20
+      }
+    },
+    {
+      "code": 1003,
+      "name": "humidity_high",
+      "label": "湿度过高",
+      "tag": "humidity",
+      "condition": {
+        "type": "limit",
+        "max": 100
+      }
+    },
+    {
+      "code": 1004,
+      "name": "humidity_low",
+      "label": "湿度过低",
+      "tag": "humidity",
+      "condition": {
+        "type": "limit",
+        "min": 0
+      }
+    },
+    {
+      "code": 2001,
+      "name": "water_leak_on",
+      "label": "水浸报警断电",
+      "tag": "di_status.water_leak",
+      "condition": {
+        "type": "status",
+        "value": 1
+      },
+      "delay": 0,
+      "linkage": {
+        "do_no": 0,
+        "target": 1,
+        "restore": true
+      }
     }
   ],
   "formulas": [
@@ -236,7 +328,10 @@
       "expression": "x1*0.6+x2*0.4",
       "unit": "",
       "decimals": 2,
-      "inputs": { "x1": "temperature", "x2": "humidity" }
+      "inputs": {
+        "x1": "temperature",
+        "x2": "humidity"
+      }
     }
   ]
 }

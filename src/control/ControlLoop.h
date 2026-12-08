@@ -61,6 +61,12 @@ public:
     ControlResult execute(const ControlRequest& request);
 
     /**
+     * @brief 设置 DO 状态落盘路径（power_on="last" 上电恢复用）；空 = 不落盘。
+     * @param[in] path 状态文件路径（每行 do_no=value）。
+     */
+    void set_state_path(const std::string& path);
+
+    /**
      * @brief 轮询一次 DI 并刷新缓存（功能码 02，设备侧默认 8 路）。
      */
     void poll_di();
@@ -95,6 +101,23 @@ public:
     uint16_t do_mask() const;
 
 private:
+    /**
+     * @brief 按通道 power_on 策略恢复上电 DO 状态（start() 内持锁调用，写失败跳过）。
+     */
+    void apply_power_on();
+
+    /**
+     * @brief 保存当前 DO 缓存到状态文件（持锁调用）。
+     */
+    void save_state() const;
+
+    /**
+     * @brief 读取状态文件中的 DO 值（持锁调用）。
+     * @param[out] values 8 路值（缺失/损坏的行按 false 处理）。
+     * @return 读到任意一路返回 true。
+     */
+    bool load_state(std::array<bool, kIoCount>& values) const;
+
     /**
      * @brief 按逻辑通道号查找 DO 配置。
      * @param[in] do_no 逻辑通道号。
@@ -151,6 +174,7 @@ private:
 
     ControlConfig config_;
     ModbusClient client_;
+    std::string state_path_;            // DO 状态落盘路径（空 = 不落盘）
     mutable std::mutex mutex_;
     std::array<ControlIoValue, kIoCount> di_cache_;
     std::array<ControlIoValue, kIoCount> do_cache_;

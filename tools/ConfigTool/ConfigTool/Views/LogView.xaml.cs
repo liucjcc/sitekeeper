@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
-using System.Windows.Input;
 using System.Windows.Media;
 using ConfigTool.Services;
 
@@ -73,7 +72,6 @@ namespace ConfigTool.Views
         private void UpdateState(bool connected)
         {
             HelpBtn.IsEnabled = connected;
-            SendBtn.IsEnabled = connected;
         }
 
         private void OnStatsChanged()
@@ -88,30 +86,10 @@ namespace ConfigTool.Views
                 + $" · ERR {_session.ErrCount}";
         }
 
-        private void Help_Click(object sender, RoutedEventArgs e) => _session.Send("help");
+        private void Help_Click(object sender, System.Windows.RoutedEventArgs e) => _session.Send("help");
 
-        private void Clear_Click(object sender, RoutedEventArgs e) => LogBox.Document.Blocks.Clear();
+        private void ResetStats_Click(object sender, System.Windows.RoutedEventArgs e) => _session.ResetStats();
 
-        private void Send_Click(object sender, RoutedEventArgs e) => SendInput();
-
-        private void InputBox_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key != Key.Enter) return;
-            SendInput();
-            e.Handled = true;
-        }
-
-        private void SendInput()
-        {
-            string command = InputBox.Text.Trim();
-            if (command.Length == 0) return;
-            _session.Send(command);
-            InputBox.Clear();
-        }
-
-        private void InputBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            InputHint.Visibility = InputBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
+        private void Clear_Click(object sender, System.Windows.RoutedEventArgs e) => LogBox.Document.Blocks.Clear();
     }
 }
