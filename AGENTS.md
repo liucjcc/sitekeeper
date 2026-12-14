@@ -4,13 +4,14 @@
 
 ## 项目概况
 
-- sitekeeper：C++11 + CMake（≥3.10）工程，入口 src/sitekeeper.cpp
-- 通信：内置 libmodbus（third_party/libmodbus，按静态库编译）
-- 源码模块：src/{alarm,app,bus,common,console,control,snap,tag}
-- 配置：config/*.json（demo / local）
+- sitekeeper：C++11 + CMake（≥3.12）工程，入口 src/sitekeeper.cpp
+- 通信：内置 libmodbus（third_party/libmodbus；Windows 编静态库，Linux 链系统库）
+- 源码模块：src/{alarm,app,api,bus,common,console,control,snap,sys,tag}
+- 第三方库：third_party/{cpp-httplib(HTTP/SSE), mathexpr(公式求值), nlohmann(JSON)}
+- 配置：config/app_config.json（对外交互）+ config/modbus_config.json（设备侧）
 - 构建产物统一输出到 out/（不入库）
 - MSVC 编译需 /utf-8（CMakeLists.txt 已配置）；注释与文档使用中文
-- 本地调试可用 tools/modbus_sim.cpp（Modbus TCP 从站模拟器）
+- 本地调试可用 tools/modbus_sim.cpp（Modbus TCP 从站模拟器）；配套 ConfigTool（WPF）在 tools/ConfigTool
 
 ## 工作习惯（用户偏好）
 
